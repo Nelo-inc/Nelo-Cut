@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nelo Cut</string>
+    <string name="new_clip">Clip nou</string>
+    <string name="recent_projects">Proiecte recente</string>
+    <string name="offline_badge">Offline · Fără watermark</string>
+    <string name="empty_title">Niciun clip încă</string>
+    <string name="empty_subtitle">Alege un videoclip din galerie pentru a începe editarea rapidă, 100% pe telefon.</string>
+    <string name="tool_export_mb">Export MB</string>
+    <string name="tool_clean_cut">Clean Cut</string>
+    <string name="tool_auto_blur">Auto-Blur</string>
+    <string name="tool_auto_reframe">Auto-Reframe</string>
+</resources>

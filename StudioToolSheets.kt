@@ -1,0 +1,1250 @@
+package com.nelocut.app.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FaceRetouchingNatural
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nelocut.app.data.ExportStatus
+import com.nelocut.app.model.ExportBitrateCalculator
+import com.nelocut.app.model.ExportPreset
+import com.nelocut.app.model.ReframeRatio
+import com.nelocut.app.model.StudioTool
+import com.nelocut.app.model.VideoProject
+import com.nelocut.app.model.formatFileSizeMb
+import com.nelocut.app.model.formatPreciseTime
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudioToolBottomSheet(
+    tool: StudioTool,
+    project: VideoProject,
+    exportStatus: ExportStatus,
+    isAnalyzingAudio: Boolean,
+    audioAnalysisProgress: Float,
+    audioAnalysisMessage: String?,
+    hasCachedAudio: Boolean,
+    isAnalyzingFaces: Boolean,
+    faceAnalysisProgress: Float,
+    faceAnalysisMessage: String?,
+    onDismiss: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onStartExport: () -> Unit,
+    onCancelExport: () -> Unit,
+    onAnalyzeAudio: () -> Unit,
+    onUpdateCleanCutThresholds: (thresholdDb: Float, minPauseSec: Float) -> Unit,
+    onApplyJumpCuts: () -> Boolean,
+    onResetCleanCut: () -> Unit,
+    onAnalyzeFaces: () -> Unit,
+    onActionFeedback: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = LocalHapticFeedback.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            when (tool) {
+                StudioTool.EXPORT_MB -> ExportMbContent(
+                    project = project,
+                    exportStatus = exportStatus,
+                    onUpdateProject = onUpdateProject,
+                    onStartExport = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStartExport()
+                    },
+                    onCancelExport = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCancelExport()
+                    }
+                )
+
+                StudioTool.CLEAN_CUT -> CleanCutContent(
+                    project = project,
+                    isAnalyzingAudio = isAnalyzingAudio,
+                    audioAnalysisProgress = audioAnalysisProgress,
+                    audioAnalysisMessage = audioAnalysisMessage,
+                    hasCachedAudio = hasCachedAudio,
+                    onAnalyzeAudio = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAnalyzeAudio()
+                    },
+                    onUpdateThresholds = onUpdateCleanCutThresholds,
+                    onApplyJumpCuts = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val applied = onApplyJumpCuts()
+                        if (applied) {
+                            onActionFeedback(
+                                "Clean Cut aplicat: −${String.format("%.1f", project.totalCutSilenceMs / 1000f)}s tăiate din timeline"
+                            )
+                            onDismiss()
+                        } else {
+                            onActionFeedback("Analizează audio sau ajustează pragul pentru a detecta pauze.")
+                        }
+                    },
+                    onReset = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onResetCleanCut()
+                        onActionFeedback("Tăierile Clean Cut au fost resetate.")
+                    }
+                )
+
+                StudioTool.AUTO_BLUR -> AutoBlurContent(
+                    project = project,
+                    isAnalyzingFaces = isAnalyzingFaces,
+                    faceAnalysisProgress = faceAnalysisProgress,
+                    faceAnalysisMessage = faceAnalysisMessage,
+                    onAnalyzeFaces = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAnalyzeFaces()
+                    },
+                    onUpdateProject = onUpdateProject,
+                    onConfirm = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onActionFeedback(
+                            if (project.autoBlurEnabled) {
+                                "Auto-Blur activat live (${project.blurStyle} · ${(project.blurIntensity * 100).roundToInt()}%)"
+                            } else {
+                                "Auto-Blur dezactivat"
+                            }
+                        )
+                        onDismiss()
+                    }
+                )
+
+                StudioTool.AUTO_REFRAME -> AutoReframeContent(
+                    project = project,
+                    isAnalyzingFaces = isAnalyzingFaces,
+                    faceAnalysisProgress = faceAnalysisProgress,
+                    faceAnalysisMessage = faceAnalysisMessage,
+                    onAnalyzeFaces = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAnalyzeFaces()
+                    },
+                    onUpdateProject = onUpdateProject,
+                    onConfirm = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onActionFeedback(
+                            "Încadrare aplicată: ${project.reframeRatio.label} (${project.reframeTracking})"
+                        )
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(46.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+// =====================================================================
+// 1. EXPORT MB (Exact Target Size + Anti-Bloat Presets + Privacy Strip)
+// =====================================================================
+
+@Composable
+private fun ExportMbContent(
+    project: VideoProject,
+    exportStatus: ExportStatus,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onStartExport: () -> Unit,
+    onCancelExport: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val audioKbps = when (project.exportPreset) {
+        ExportPreset.WHATSAPP_STATUS -> 96
+        ExportPreset.INSTAGRAM_REELS -> 160
+        else -> if (project.exportTargetMb <= 10) 96 else 128
+    }
+    val estimate = ExportBitrateCalculator.calculate(
+        targetMb = project.exportTargetMb,
+        durationMs = project.trimmedDurationMs,
+        audioBitrateKbps = audioKbps
+    )
+
+    SheetHeader(
+        icon = Icons.Rounded.Compress,
+        title = "Export MB",
+        subtitle = "Media3 Transformer offline · fără watermark"
+    )
+
+    // Quick target MB FilterChips
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Țintă rapidă dimensiune", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val quickTargets = listOf(
+                10 to "10 MB Discord",
+                25 to "25 MB Email",
+                50 to "50 MB"
+            )
+            quickTargets.forEach { (mb, label) ->
+                val selected = project.exportTargetMb == mb && project.exportPreset == ExportPreset.CUSTOM_MB
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateProject {
+                            it.copy(
+                                exportPreset = ExportPreset.CUSTOM_MB,
+                                exportTargetMb = mb,
+                                exportCodec = "H.264",
+                                exportMaxHeight = null,
+                                exportTargetFps = null
+                            )
+                        }
+                    },
+                    label = { Text(label) },
+                    leadingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+    }
+
+    // M3 Slider 2 MB -> 500 MB + Live formula readout card
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Limită fișier",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "${project.exportTargetMb} MB",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Slider(
+                value = project.exportTargetMb.toFloat().coerceIn(2f, 500f),
+                onValueChange = { raw ->
+                    val rounded = raw.roundToInt().coerceIn(2, 500)
+                    onUpdateProject {
+                        it.copy(
+                            exportPreset = ExportPreset.CUSTOM_MB,
+                            exportTargetMb = rounded
+                        )
+                    }
+                },
+                valueRange = 2f..500f
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Video optim: ${estimate.videoBitrateKbps} kbps",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Audio: ${estimate.audioBitrateKbps} kbps · -5% marjă",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "Estimat final: ~${String.format("%.1f", estimate.estimatedFinalMb)} MB pentru ${formatPreciseTime(project.trimmedDurationMs)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    // Anti-Bloat one-tap preset buttons
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Preset-uri Anti-Bloat", style = MaterialTheme.typography.labelLarge)
+
+        PresetActionRow(
+            icon = Icons.Rounded.Speed,
+            title = "WhatsApp Status",
+            subtitle = "720p · 30 fps · H.264 · optimizat ≤ 16 MB",
+            selected = project.exportPreset == ExportPreset.WHATSAPP_STATUS,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject {
+                    it.copy(
+                        exportPreset = ExportPreset.WHATSAPP_STATUS,
+                        exportTargetMb = 16,
+                        exportCodec = "H.264",
+                        exportMaxHeight = 720,
+                        exportTargetFps = 30
+                    )
+                }
+            }
+        )
+
+        PresetActionRow(
+            icon = Icons.Rounded.HighQuality,
+            title = "Instagram Reels 1080p 60fps",
+            subtitle = "1080×1920 · 60 fps · H.264 · claritate maximă",
+            selected = project.exportPreset == ExportPreset.INSTAGRAM_REELS,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject {
+                    it.copy(
+                        exportPreset = ExportPreset.INSTAGRAM_REELS,
+                        exportTargetMb = 60,
+                        exportCodec = "H.264",
+                        exportMaxHeight = 1080,
+                        exportTargetFps = 60,
+                        reframeRatio = ReframeRatio.VERTICAL_9_16
+                    )
+                }
+            }
+        )
+
+        PresetActionRow(
+            icon = Icons.Rounded.SaveAlt,
+            title = "Archive H.265 (HEVC)",
+            subtitle = "H.265 eficient · rezoluție originală · fișier compact",
+            selected = project.exportPreset == ExportPreset.ARCHIVE_HEVC,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject {
+                    it.copy(
+                        exportPreset = ExportPreset.ARCHIVE_HEVC,
+                        exportCodec = "H.265",
+                        exportMaxHeight = null,
+                        exportTargetFps = null
+                    )
+                }
+            }
+        )
+    }
+
+    // Clean Export (Privacy) M3 Switch — ON by default
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PrivacyTip,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Șterge metadatele EXIF / GPS / Dispozitiv",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Clean Export salvează doar stream-ul video/audio în Galerie",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = project.exportStripMetadata,
+                onCheckedChange = { checked ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { it.copy(exportStripMetadata = checked) }
+                },
+                thumbContent = if (project.exportStripMetadata) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                        )
+                    }
+                } else null
+            )
+        }
+    }
+
+    // Live export progress / result / action button
+    when (exportStatus) {
+        is ExportStatus.Running -> {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = exportStatus.phaseLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${(exportStatus.progress * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { exportStatus.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape),
+                        strokeCap = StrokeCap.Round
+                    )
+                    OutlinedButton(
+                        onClick = onCancelExport,
+                        shape = CircleShape,
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Anulează")
+                    }
+                }
+            }
+        }
+
+        is ExportStatus.Success -> {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Salvat în Galerie (Movies/NeloCut)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        val privacyNote = if (exportStatus.metadataStripped) " · Metadate curățate" else ""
+                        Text(
+                            text = "${formatFileSizeMb(exportStatus.finalSizeBytes)}$privacyNote",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+            Button(
+                onClick = onStartExport,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Exportă din nou")
+            }
+        }
+
+        is ExportStatus.Error -> {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = exportStatus.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+            Button(
+                onClick = onStartExport,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text("Reîncearcă exportul")
+            }
+        }
+
+        ExportStatus.Idle -> {
+            Button(
+                onClick = onStartExport,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.IosShare,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Exportă offline (${project.exportCodec} · ≤ ${project.exportTargetMb} MB)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 2. CLEAN CUT (Smart Silence Cut — MediaExtractor + MediaCodec 50ms)
+// =====================================================================
+
+@Composable
+private fun CleanCutContent(
+    project: VideoProject,
+    isAnalyzingAudio: Boolean,
+    audioAnalysisProgress: Float,
+    audioAnalysisMessage: String?,
+    hasCachedAudio: Boolean,
+    onAnalyzeAudio: () -> Unit,
+    onUpdateThresholds: (thresholdDb: Float, minPauseSec: Float) -> Unit,
+    onApplyJumpCuts: () -> Unit,
+    onReset: () -> Unit
+) {
+    val cutSeconds = project.totalCutSilenceMs / 1000f
+    val pauseCount = project.silenceSegments.size
+
+    SheetHeader(
+        icon = Icons.Rounded.ContentCut,
+        title = "Clean Cut",
+        subtitle = "Detectare pauze RMS (50 ms) 100% locală"
+    )
+
+    // Analyze button + live progress
+    FilledTonalButton(
+        onClick = onAnalyzeAudio,
+        enabled = !isAnalyzingAudio,
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.GraphicEq,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            if (isAnalyzingAudio) {
+                "Se analizează pista audio… ${(audioAnalysisProgress * 100).roundToInt()}%"
+            } else if (hasCachedAudio) {
+                "Reanalizează pista audio"
+            } else {
+                "Analizează audio local"
+            }
+        )
+    }
+
+    AnimatedVisibility(visible = isAnalyzingAudio) {
+        LinearProgressIndicator(
+            progress = { audioAnalysisProgress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape),
+            strokeCap = StrokeCap.Round
+        )
+    }
+
+    // Live indicator showing how many seconds will be cut
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (pauseCount > 0) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (pauseCount > 0) {
+                        "$pauseCount pauze detectate"
+                    } else {
+                        audioAnalysisMessage ?: "Apasă Analizează audio pentru detectare"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (pauseCount > 0) {
+                    val remaining = ((project.effectiveTrimEndMs - project.trimStartMs - project.totalCutSilenceMs)
+                        .coerceAtLeast(0L))
+                    Text(
+                        text = "Durată după tăiere: ${formatPreciseTime(remaining)}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (pauseCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = "−${String.format("%.1f", cutSeconds)}s",
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Slider 1: Silence threshold (-50 dB .. -20 dB, default -35 dB)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Prag de liniște", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "${project.silenceThresholdDb.roundToInt()} dB",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = project.silenceThresholdDb.coerceIn(-50f, -20f),
+            onValueChange = { value ->
+                onUpdateThresholds(value, project.minPauseSec)
+            },
+            valueRange = -50f..-20f
+        )
+    }
+
+    // Slider 2: Minimum pause duration (0.2s .. 2.0s, default 0.5s)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Durată minimă pauză", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "${String.format("%.1f", project.minPauseSec)} s",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = project.minPauseSec.coerceIn(0.2f, 2.0f),
+            onValueChange = { value ->
+                onUpdateThresholds(project.silenceThresholdDb, value)
+            },
+            valueRange = 0.2f..2.0f
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (project.cleanCutEnabled || project.silenceSegments.isNotEmpty()) {
+            TextButton(
+                onClick = onReset,
+                shape = CircleShape
+            ) {
+                Text("Resetează")
+            }
+        }
+        Button(
+            onClick = onApplyJumpCuts,
+            enabled = hasCachedAudio && pauseCount > 0 && !isAnalyzingAudio,
+            shape = CircleShape,
+            modifier = Modifier
+                .weight(1f)
+                .height(52.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Taie pauzele")
+        }
+    }
+}
+
+// =====================================================================
+// 3. AUTO-BLUR (Privacy & Redact — Bundled ML Kit Face Detection)
+// =====================================================================
+
+@Composable
+private fun AutoBlurContent(
+    project: VideoProject,
+    isAnalyzingFaces: Boolean,
+    faceAnalysisProgress: Float,
+    faceAnalysisMessage: String?,
+    onAnalyzeFaces: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onConfirm: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val framesWithFaces = project.faceTrackFrames.count { it.faces.isNotEmpty() }
+
+    SheetHeader(
+        icon = Icons.Rounded.BlurOn,
+        title = "Auto-Blur",
+        subtitle = "ML Kit Face Detection · offline & privat"
+    )
+
+    // Detect faces CTA
+    FilledTonalButton(
+        onClick = onAnalyzeFaces,
+        enabled = !isAnalyzingFaces,
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.FaceRetouchingNatural,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            if (isAnalyzingFaces) {
+                "Scanare fețe offline… ${(faceAnalysisProgress * 100).roundToInt()}%"
+            } else if (project.faceTrackFrames.isNotEmpty()) {
+                "Rescanează fețele ($framesWithFaces cadre detectate)"
+            } else {
+                "Detectează fețe (ML Kit offline)"
+            }
+        )
+    }
+
+    AnimatedVisibility(visible = isAnalyzingFaces) {
+        LinearProgressIndicator(
+            progress = { faceAnalysisProgress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape),
+            strokeCap = StrokeCap.Round
+        )
+    }
+
+    if (!faceAnalysisMessage.isNullOrBlank()) {
+        Text(
+            text = faceAnalysisMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    // M3 Switch: Blur fețe
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Blur fețe", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Urmărește și estompează fețele pe tot clipul",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = project.autoBlurEnabled,
+                onCheckedChange = { enabled ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { it.copy(autoBlurEnabled = enabled, blurTarget = "Fețe") }
+                },
+                thumbContent = if (project.autoBlurEnabled) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                        )
+                    }
+                } else null
+            )
+        }
+    }
+
+    // Blur intensity M3 Slider
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Intensitate efect", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "${(project.blurIntensity * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = project.blurIntensity.coerceIn(0.15f, 1.0f),
+            onValueChange = { value ->
+                onUpdateProject { it.copy(blurIntensity = value) }
+            },
+            valueRange = 0.15f..1.0f
+        )
+    }
+
+    ChipSection(
+        label = "Stil estompare",
+        options = listOf("Gaussian", "Pixelat", "Discret"),
+        selected = project.blurStyle,
+        onSelect = { style ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onUpdateProject { it.copy(blurStyle = style) }
+        }
+    )
+
+    Button(
+        onClick = onConfirm,
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+    ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Aplică pe previzualizare")
+    }
+}
+
+// =====================================================================
+// 4. AUTO-REFRAME (16:9 -> 9:16 Dynamic Subject Tracking)
+// =====================================================================
+
+@Composable
+private fun AutoReframeContent(
+    project: VideoProject,
+    isAnalyzingFaces: Boolean,
+    faceAnalysisProgress: Float,
+    faceAnalysisMessage: String?,
+    onAnalyzeFaces: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onConfirm: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val trackedCount = project.faceTrackFrames.count { it.faces.isNotEmpty() }
+
+    SheetHeader(
+        icon = Icons.Rounded.Crop,
+        title = "Auto-Reframe",
+        subtitle = "16:9 → 9:16 cu urmărire lină a vorbitorului"
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Raport aspect", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ReframeRatio.entries.forEach { ratio ->
+                val isSelected = project.reframeRatio == ratio
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateProject { it.copy(reframeRatio = ratio) }
+                    },
+                    label = { Text(ratio.label) },
+                    leadingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+    }
+
+    ChipSection(
+        label = "Mod urmărire subiect",
+        options = listOf("Centru", "Subiect", "Dinamic"),
+        selected = project.reframeTracking,
+        onSelect = { value ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onUpdateProject { it.copy(reframeTracking = value) }
+        }
+    )
+
+    FilledTonalButton(
+        onClick = onAnalyzeFaces,
+        enabled = !isAnalyzingFaces,
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.FaceRetouchingNatural,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            if (isAnalyzingFaces) {
+                "Se analizează subiectul… ${(faceAnalysisProgress * 100).roundToInt()}%"
+            } else if (trackedCount > 0) {
+                "Subiect urmărit ($trackedCount cadre cu interpolare lină)"
+            } else {
+                "Detectează subiect (ML Kit offline)"
+            }
+        )
+    }
+
+    AnimatedVisibility(visible = isAnalyzingFaces) {
+        LinearProgressIndicator(
+            progress = { faceAnalysisProgress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape),
+            strokeCap = StrokeCap.Round
+        )
+    }
+
+    if (!faceAnalysisMessage.isNullOrBlank()) {
+        Text(
+            text = faceAnalysisMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    Button(
+        onClick = onConfirm,
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+    ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Aplică încadrarea ${project.reframeRatio.label}")
+    }
+}
+
+@Composable
+private fun ChipSection(
+    label: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(option) },
+                    label = { Text(option) },
+                    leadingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+    }
+}

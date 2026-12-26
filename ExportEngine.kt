@@ -1,0 +1,567 @@
+package com.nelocut.app.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.effect.TextureOverlay
+import androidx.media3.transformer.AudioEncoderSettings
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import com.google.common.collect.ImmutableList
+import com.nelocut.app.model.ExportBitrateCalculator
+import com.nelocut.app.model.ExportPreset
+import com.nelocut.app.model.FaceTrackFrame
+import com.nelocut.app.model.VideoProject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+sealed class ExportStatus {
+    data object Idle : ExportStatus()
+    data class Running(val progress: Float, val phaseLabel: String) : ExportStatus()
+    data class Success(val savedUri: Uri?, val finalSizeBytes: Long, val metadataStripped: Boolean) : ExportStatus()
+    data class Error(val message: String) : ExportStatus()
+}
+
+/**
+ * Offline Media3 Transformer export pipeline with:
+ * - Exact target MB bitrate calculation (with 5% safety margin)
+ * - H.264 / H.265 (HEVC) encoding & Anti-Bloat presets
+ * - Clean Cut jump-cut segment concatenation
+ * - ML Kit Face Auto-Blur overlay redaction
+ * - ML Kit Auto-Reframe dynamic horizontal subject tracking
+ * - Clean Export metadata stripping via lossless MediaExtractor/MediaMuxer remux
+ * - Gallery saving via MediaStore (Movies/NeloCut)
+ */
+@OptIn(UnstableApi::class)
+object ExportEngine {
+
+    private const val PROGRESS_POLL_MS = 180L
+    private const val REMUX_BUFFER_SIZE = 1024 * 1024
+
+    suspend fun exportProject(
+        context: Context,
+        project: VideoProject,
+        onProgress: (Float, String) -> Unit
+    ): ExportStatus.Success {
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeTitle = project.title
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            .take(36)
+            .ifBlank { "nelo_clip" }
+        val rawOutputFile = File(exportDir, "${safeTitle}_${System.currentTimeMillis()}_raw.mp4")
+        val cleanOutputFile = File(exportDir, "${safeTitle}_${System.currentTimeMillis()}_clean.mp4")
+
+        try {
+            val exportDurationMs = project.trimmedDurationMs.coerceAtLeast(1000L)
+            val audioBitrateKbps = when (project.exportPreset) {
+                ExportPreset.WHATSAPP_STATUS -> 96
+                ExportPreset.ARCHIVE_HEVC -> 128
+                ExportPreset.INSTAGRAM_REELS -> 160
+                ExportPreset.CUSTOM_MB -> if (project.exportTargetMb <= 10) 96 else 128
+            }
+
+            val bitrateEstimate = ExportBitrateCalculator.calculate(
+                targetMb = project.exportTargetMb,
+                durationMs = exportDurationMs,
+                audioBitrateKbps = audioBitrateKbps
+            )
+
+            val videoMimeType = if (project.exportCodec == "H.265" || project.exportPreset == ExportPreset.ARCHIVE_HEVC) {
+                MimeTypes.VIDEO_H265
+            } else {
+                MimeTypes.VIDEO_H264
+            }
+
+            onProgress(0.02f, "Pregătire codare offline…")
+
+            // Run Media3 Transformer on Main Looper as required by Media3 API contract
+            runTransformerOnMain(
+                context = context,
+                project = project,
+                outputFile = rawOutputFile,
+                videoMimeType = videoMimeType,
+                videoBitrateBps = bitrateEstimate.videoBitrateBps,
+                audioBitrateBps = bitrateEstimate.audioBitrateKbps * 1000,
+                onTransformProgress = { fraction ->
+                    val scaled = if (project.exportStripMetadata) fraction * 0.85f else fraction * 0.94f
+                    onProgress(scaled.coerceIn(0.02f, 0.94f), "Randare video offline…")
+                }
+            )
+
+            val finalFile = if (project.exportStripMetadata) {
+                onProgress(0.88f, "Ștergere metadate EXIF / GPS / Dispozitiv…")
+                val stripped = stripMp4Metadata(rawOutputFile, cleanOutputFile)
+                if (stripped) cleanOutputFile else rawOutputFile
+            } else {
+                rawOutputFile
+            }
+
+            onProgress(0.95f, "Salvare în galeria telefonului…")
+            val displayName = "${safeTitle}_nelocut_${System.currentTimeMillis()}.mp4"
+            val savedUri = saveToGallery(context, finalFile, displayName)
+            val finalSize = finalFile.length().coerceAtLeast(0L)
+
+            onProgress(1f, "Finalizat")
+            return ExportStatus.Success(
+                savedUri = savedUri,
+                finalSizeBytes = finalSize,
+                metadataStripped = project.exportStripMetadata && finalFile == cleanOutputFile
+            )
+        } finally {
+            runCatching { rawOutputFile.delete() }
+            runCatching { cleanOutputFile.delete() }
+        }
+    }
+
+    private suspend fun runTransformerOnMain(
+        context: Context,
+        project: VideoProject,
+        outputFile: File,
+        videoMimeType: String,
+        videoBitrateBps: Int,
+        audioBitrateBps: Int,
+        onTransformProgress: (Float) -> Unit
+    ) = withContext(Dispatchers.Main) {
+        val videoEffects = buildVideoEffects(project)
+        val effects = Effects(emptyList(), videoEffects)
+
+        val sequenceBuilder = EditedMediaItemSequence.Builder()
+        val segments = project.activeExportSegments
+        val sourceUri = Uri.parse(project.videoUri)
+
+        segments.forEach { seg ->
+            val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(seg.startMs.coerceAtLeast(0L))
+                .setEndPositionMs(seg.endMs.coerceAtLeast(seg.startMs + 100L))
+                .build()
+            val mediaItem = MediaItem.Builder()
+                .setUri(sourceUri)
+                .setClippingConfiguration(clippingConfig)
+                .build()
+            val editedItem = EditedMediaItem.Builder(mediaItem)
+                .setEffects(effects)
+                .build()
+            sequenceBuilder.addItem(editedItem)
+        }
+
+        val composition = Composition.Builder(ImmutableList.of(sequenceBuilder.build())).build()
+
+        val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder()
+                    .setBitrate(videoBitrateBps)
+                    .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                    .build()
+            )
+            .setRequestedAudioEncoderSettings(
+                AudioEncoderSettings.Builder()
+                    .setBitrate(audioBitrateBps)
+                    .build()
+            )
+            .build()
+
+        val transformer = Transformer.Builder(context)
+            .setVideoMimeType(videoMimeType)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .setEncoderFactory(encoderFactory)
+            .build()
+
+        var isRunning = true
+        val progressHolder = ProgressHolder()
+
+        kotlinx.coroutines.coroutineScope {
+            val pollJob = launch {
+                while (isRunning) {
+                    val state = transformer.getProgress(progressHolder)
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        onTransformProgress((progressHolder.progress / 100f).coerceIn(0f, 1f))
+                    }
+                    delay(PROGRESS_POLL_MS)
+                }
+            }
+
+            try {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    val listener = object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            isRunning = false
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException
+                        ) {
+                            isRunning = false
+                            if (continuation.isActive) continuation.resumeWithException(exportException)
+                        }
+                    }
+
+                    transformer.addListener(listener)
+                    transformer.start(composition, outputFile.absolutePath)
+
+                    continuation.invokeOnCancellation {
+                        isRunning = false
+                        runCatching { transformer.cancel() }
+                    }
+                }
+            } finally {
+                isRunning = false
+                pollJob.cancel()
+            }
+        }
+    }
+
+    private fun buildVideoEffects(project: VideoProject): List<Effect> {
+        val effects = mutableListOf<Effect>()
+        val sourceW = project.width.coerceAtLeast(320)
+        val sourceH = project.height.coerceAtLeast(240)
+
+        // Optional FPS cap for Anti-Bloat presets (e.g., WhatsApp Status 30fps)
+        val targetFps = project.exportTargetFps
+        if (targetFps != null && targetFps in 24..30) {
+            effects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
+        }
+
+        // Dynamic Auto-Reframe horizontal subject pan (16:9 -> 9:16 using ML Kit face keyframes)
+        val targetRatio = project.reframeRatio.ratio
+        if (targetRatio != null && project.faceTrackFrames.isNotEmpty() && project.reframeTracking != "Centru") {
+            val sourceAspect = sourceW.toFloat() / sourceH.toFloat().coerceAtLeast(1f)
+            if (sourceAspect > targetRatio) {
+                val maxShiftFraction = ((1f - (targetRatio / sourceAspect)) * 0.5f).coerceIn(0f, 0.45f)
+                effects.add(
+                    DynamicReframeMatrix(
+                        frames = project.faceTrackFrames,
+                        trackingMode = project.reframeTracking,
+                        maxShiftFraction = maxShiftFraction,
+                        trimStartOffsetMs = project.trimStartMs
+                    )
+                )
+            }
+        }
+
+        // Output aspect / resolution scaling
+        val (outW, outH) = computeOutputDimensions(project)
+        effects.add(
+            Presentation.createForWidthAndHeight(
+                outW,
+                outH,
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            )
+        )
+
+        // Auto-Blur face redaction overlay rendered over tracked ML Kit bounding boxes
+        if (project.autoBlurEnabled && project.faceTrackFrames.isNotEmpty()) {
+            val overlay = FaceBlurBitmapOverlay(
+                frames = project.faceTrackFrames,
+                width = outW.coerceAtMost(1080),
+                height = outH.coerceAtMost(1920),
+                intensity = project.blurIntensity,
+                blurStyle = project.blurStyle,
+                trimStartOffsetMs = project.trimStartMs
+            )
+            effects.add(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))
+        }
+
+        return effects
+    }
+
+    private fun computeOutputDimensions(project: VideoProject): Pair<Int, Int> {
+        val ratio = project.reframeRatio.ratio
+        return when (project.exportPreset) {
+            ExportPreset.INSTAGRAM_REELS -> 1080 to 1920
+            ExportPreset.WHATSAPP_STATUS -> {
+                if (ratio == null && project.width > project.height) {
+                    1280 to 720
+                } else if (ratio != null && ratio >= 1f) {
+                    1280 to 720
+                } else {
+                    720 to 1280
+                }
+            }
+            else -> {
+                val maxH = project.exportMaxHeight ?: project.height.coerceAtLeast(720)
+                if (ratio != null) {
+                    if (ratio >= 1f) {
+                        val h = maxH.coerceAtMost(1080).makeEven()
+                        val w = (h * ratio).toInt().makeEven()
+                        w to h
+                    } else {
+                        val w = maxH.coerceAtMost(1080).makeEven()
+                        val h = (w / ratio).toInt().makeEven()
+                        w to h
+                    }
+                } else {
+                    val srcW = project.width.coerceAtLeast(320)
+                    val srcH = project.height.coerceAtLeast(240)
+                    if (srcH > maxH) {
+                        val scale = maxH.toFloat() / srcH.toFloat()
+                        (srcW * scale).toInt().makeEven() to maxH.makeEven()
+                    } else {
+                        srcW.makeEven() to srcH.makeEven()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Lossless remux pass that copies ONLY elementary video & audio streams
+     * into a brand-new MP4 container, stripping EXIF, GPS location, camera model,
+     * software tags, and creation timestamps.
+     */
+    private suspend fun stripMp4Metadata(
+        inputFile: File,
+        outputFile: File
+    ): Boolean = withContext(Dispatchers.IO) {
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            extractor.setDataSource(inputFile.absolutePath)
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            val trackMap = HashMap<Int, Int>()
+            var maxBufferSize = REMUX_BUFFER_SIZE
+
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    val newTrackIndex = muxer.addTrack(format)
+                    trackMap[i] = newTrackIndex
+                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        maxBufferSize = maxOf(maxBufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                    }
+                }
+            }
+
+            if (trackMap.isEmpty()) return@withContext false
+
+            muxer.start()
+            val buffer = ByteBuffer.allocate(maxBufferSize)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            while (true) {
+                val trackIndex = extractor.sampleTrackIndex
+                if (trackIndex < 0) break
+
+                val destTrack = trackMap[trackIndex]
+                if (destTrack != null) {
+                    bufferInfo.offset = 0
+                    bufferInfo.size = extractor.readSampleData(buffer, 0)
+                    if (bufferInfo.size < 0) break
+                    bufferInfo.presentationTimeUs = extractor.sampleTime.coerceAtLeast(0L)
+                    bufferInfo.flags = extractor.sampleFlags
+                    muxer.writeSampleData(destTrack, buffer, bufferInfo)
+                }
+                extractor.advance()
+            }
+
+            true
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    private suspend fun saveToGallery(
+        context: Context,
+        sourceFile: File,
+        displayName: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/NeloCut")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@withContext null
+
+            runCatching {
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out)
+                    }
+                }
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+            }.onFailure {
+                resolver.delete(uri, null, null)
+                throw it
+            }
+            uri
+        } else {
+            val moviesDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                "NeloCut"
+            ).apply { mkdirs() }
+            val destination = File(moviesDir, displayName)
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(destination).use { out ->
+                    input.copyTo(out)
+                }
+            }
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(destination.absolutePath),
+                arrayOf("video/mp4"),
+                null
+            )
+            Uri.fromFile(destination)
+        }
+    }
+
+    private fun Int.makeEven(): Int = if (this % 2 == 0) this else (this - 1).coerceAtLeast(2)
+
+    private class DynamicReframeMatrix(
+        private val frames: List<FaceTrackFrame>,
+        private val trackingMode: String,
+        private val maxShiftFraction: Float,
+        private val trimStartOffsetMs: Long
+    ) : MatrixTransformation {
+        override fun getMatrix(presentationTimeUs: Long): Matrix {
+            val timeMs = (presentationTimeUs / 1000L) + trimStartOffsetMs
+            val focusX = FaceTrackingAnalyzer.computeFocusXAt(frames, timeMs, trackingMode)
+            // Map focusX [0..1] to OpenGL NDC horizontal translation
+            val offsetFromCenter = (0.5f - focusX) * 2f
+            val clampedShift = offsetFromCenter.coerceIn(-maxShiftFraction * 2f, maxShiftFraction * 2f)
+            return Matrix().apply {
+                postTranslate(clampedShift, 0f)
+            }
+        }
+    }
+
+    private class FaceBlurBitmapOverlay(
+        private val frames: List<FaceTrackFrame>,
+        private val width: Int,
+        private val height: Int,
+        private val intensity: Float,
+        private val blurStyle: String,
+        private val trimStartOffsetMs: Long
+    ) : BitmapOverlay() {
+
+        private val bitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        private val canvas = Canvas(bitmap)
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val cellPaint = Paint()
+        private val rectF = RectF()
+        private val overlaySettings: OverlaySettings = StaticOverlaySettings.Builder().build()
+
+        override fun getBitmap(presentationTimeUs: Long): Bitmap {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val timeMs = (presentationTimeUs / 1000L) + trimStartOffsetMs
+            val faces = FaceTrackingAnalyzer.interpolateFacesAt(frames, timeMs)
+            val alpha = (180 + (intensity * 75f)).toInt().coerceIn(180, 255)
+
+            faces.forEach { face ->
+                val l = face.left * width
+                val t = face.top * height
+                val r = face.right * width
+                val b = face.bottom * height
+                rectF.set(l, t, r, b)
+
+                when (blurStyle) {
+                    "Pixelat" -> drawPixelatedMask(rectF, alpha)
+                    "Discret" -> {
+                        fillPaint.color = Color.argb((alpha * 0.72f).toInt(), 28, 32, 38)
+                        canvas.drawOval(rectF, fillPaint)
+                    }
+                    else -> {
+                        fillPaint.color = Color.argb(alpha, 214, 220, 232)
+                        canvas.drawOval(rectF, fillPaint)
+                        fillPaint.color = Color.argb((alpha * 0.6f).toInt(), 180, 190, 206)
+                        canvas.drawOval(
+                            l + rectF.width() * 0.1f,
+                            t + rectF.height() * 0.1f,
+                            r - rectF.width() * 0.1f,
+                            b - rectF.height() * 0.1f,
+                            fillPaint
+                        )
+                    }
+                }
+            }
+            return bitmap
+        }
+
+        private fun drawPixelatedMask(bounds: RectF, alpha: Int) {
+            val cols = 6
+            val rows = 7
+            val cw = (bounds.width() / cols).coerceAtLeast(4f)
+            val ch = (bounds.height() / rows).coerceAtLeast(4f)
+            val palette = intArrayOf(
+                Color.argb(alpha, 166, 174, 188),
+                Color.argb(alpha, 140, 149, 164),
+                Color.argb(alpha, 190, 196, 208),
+                Color.argb(alpha, 118, 126, 140)
+            )
+            for (row in 0 until rows) {
+                for (col in 0 until cols) {
+                    cellPaint.color = palette[(row * 3 + col * 5) % palette.size]
+                    canvas.drawRect(
+                        bounds.left + col * cw,
+                        bounds.top + row * ch,
+                        bounds.left + (col + 1) * cw,
+                        bounds.top + (row + 1) * ch,
+                        cellPaint
+                    )
+                }
+            }
+        }
+
+        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = overlaySettings
+    }
+}
