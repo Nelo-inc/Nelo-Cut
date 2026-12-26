@@ -66,7 +66,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun updateProject(transform: (VideoProject) -> VideoProject, projectId: String) {
+    fun updateProject(projectId: String, transform: (VideoProject) -> VideoProject) {
         val updated = _uiState.value.projects.map { project ->
             if (project.id == projectId) {
                 transform(project).copy(lastEditedMillis = System.currentTimeMillis())
