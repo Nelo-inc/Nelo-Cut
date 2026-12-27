@@ -4,10 +4,34 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 
 enum class StudioTool(val label: String) {
+    // Original v1.0 tools (preserved first & intact)
     EXPORT_MB("Export MB"),
     CLEAN_CUT("Clean Cut"),
     AUTO_BLUR("Auto-Blur"),
-    AUTO_REFRAME("Auto-Reframe")
+    AUTO_REFRAME("Auto-Reframe"),
+    // v2.0 Advanced Timeline
+    SPLIT("Împarte"),
+    SPEED("Viteză"),
+    TRANSFORM("Transformă"),
+    FREEZE("Freeze"),
+    REVERSE("Reverse"),
+    // v2.0 Keyframes & Transitions
+    KEYFRAMES("Keyframes"),
+    TRANSITIONS("Tranziții"),
+    // v2.0 Text, Subtitles & Stickers
+    TEXT("Text"),
+    SUBTITLES("Subtitrări"),
+    STICKERS("Stickere"),
+    // v2.0 Audio, Voiceover & Mastering
+    AUDIO("Audio"),
+    VOICEOVER("Voiceover"),
+    AUDIO_CLEAN("Curăță Audio"),
+    // v2.0 Color, LUT & Effects
+    ADJUST("Ajustări"),
+    LUT_EFFECTS("LUT/Efecte"),
+    // v2.0 Mask & Media Diagnostics
+    MASK("Mask"),
+    INFO("Info Media")
 }
 
 enum class ReframeRatio(val label: String, val ratio: Float?) {
@@ -15,7 +39,8 @@ enum class ReframeRatio(val label: String, val ratio: Float?) {
     VERTICAL_9_16("9:16", 9f / 16f),
     PORTRAIT_4_5("4:5", 4f / 5f),
     SQUARE_1_1("1:1", 1f),
-    LANDSCAPE_16_9("16:9", 16f / 9f)
+    LANDSCAPE_16_9("16:9", 16f / 9f),
+    CINEMA_21_9("21:9", 21f / 9f)
 }
 
 enum class ExportPreset(val label: String) {
@@ -131,7 +156,39 @@ data class VideoProject(
     val blurStyle: String = "Gaussian",
     val reframeRatio: ReframeRatio = ReframeRatio.ORIGINAL,
     val reframeTracking: String = "Subiect",
-    val faceTrackFrames: List<FaceTrackFrame> = emptyList()
+    val faceTrackFrames: List<FaceTrackFrame> = emptyList(),
+    // v2.0 Multi-track timeline, keyframes & transitions
+    val clips: List<TimelineClip> = emptyList(),
+    val selectedClipId: String? = null,
+    val markers: List<TimelineMarker> = emptyList(),
+    // v2.0 Text, subtitles & stickers/watermark
+    val textOverlays: List<TextOverlayItem> = emptyList(),
+    val subtitles: List<SubtitleCue> = emptyList(),
+    val stickers: List<StickerItem> = emptyList(),
+    // v2.0 Audio tracks & mastering
+    val audioTracks: List<AudioTrackItem> = emptyList(),
+    val audioMastering: AudioMasteringSettings = AudioMasteringSettings(),
+    // v2.0 Transform, speed & color/LUT/effects
+    val rotationDeg: Int = 0,
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
+    val cropZoom: Float = 1f,
+    val cropPanX: Float = 0f,
+    val cropPanY: Float = 0f,
+    val playbackSpeed: Float = 1f,
+    val speedRampPreset: SpeedRampPreset = SpeedRampPreset.NONE,
+    val colorAdjustments: ColorAdjustments = ColorAdjustments(),
+    // v2.0 Extended AI blur & mask
+    val blurMode: String = "Fețe",
+    val manualBlurRegions: List<ManualBlurRegion> = emptyList(),
+    val maskSettings: MaskSettings = MaskSettings(),
+    // v2.0 Extended export & diagnostics
+    val exportHdr: Boolean = false,
+    val exportAudioBitrateKbps: Int = 128,
+    val exportResolutionLabel: String = "Auto",
+    val sourceFps: Float = 30f,
+    val sourceCodec: String = "—",
+    val isDraft: Boolean = true
 ) {
     val resolutionLabel: String
         get() = when {
@@ -145,15 +202,46 @@ data class VideoProject(
     val effectiveTrimEndMs: Long
         get() = if (trimEndMs > trimStartMs) trimEndMs.coerceAtMost(durationMs.coerceAtLeast(trimStartMs)) else durationMs
 
-    val trimmedDurationMs: Long
-        get() = if (cleanCutEnabled && keepSegments.isNotEmpty()) {
-            keepSegments.sumOf { it.durationMs }.coerceAtLeast(0L)
+    val effectiveClips: List<TimelineClip>
+        get() = if (clips.isNotEmpty()) {
+            clips
         } else {
-            (effectiveTrimEndMs - trimStartMs).coerceAtLeast(0L)
+            val end = effectiveTrimEndMs.coerceAtLeast(trimStartMs + 100L)
+            listOf(
+                TimelineClip(
+                    id = "${id}_main",
+                    startMs = trimStartMs,
+                    endMs = end,
+                    sourceStartMs = trimStartMs,
+                    sourceEndMs = end,
+                    speed = playbackSpeed,
+                    speedRampPreset = speedRampPreset
+                )
+            )
+        }
+
+    val trimmedDurationMs: Long
+        get() = if (clips.isNotEmpty()) {
+            clips.sumOf { clip ->
+                if (clip.isFreezeFrame) clip.freezeDurationMs.coerceAtLeast(500L)
+                else (clip.durationMs / clip.speed.coerceIn(0.25f, 4f)).toLong()
+            }.coerceAtLeast(0L)
+        } else if (cleanCutEnabled && keepSegments.isNotEmpty()) {
+            (keepSegments.sumOf { it.durationMs } / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(0L)
+        } else {
+            ((effectiveTrimEndMs - trimStartMs) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(0L)
         }
 
     val totalCutSilenceMs: Long
         get() = silenceSegments.sumOf { it.durationMs }
+
+    val hasAnyActiveTool: Boolean
+        get() = cleanCutEnabled || autoBlurEnabled || reframeRatio != ReframeRatio.ORIGINAL ||
+            textOverlays.isNotEmpty() || subtitles.isNotEmpty() || stickers.isNotEmpty() ||
+            audioTracks.isNotEmpty() || colorAdjustments.hasActiveAdjustments ||
+            maskSettings.enabled || rotationDeg != 0 || flipHorizontal || flipVertical ||
+            playbackSpeed != 1f || speedRampPreset != SpeedRampPreset.NONE ||
+            clips.size > 1 || manualBlurRegions.isNotEmpty()
 
     val activeExportSegments: List<TimeRangeMs>
         get() {

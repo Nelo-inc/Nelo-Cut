@@ -99,9 +99,9 @@ object ExportEngine {
             val exportDurationMs = project.trimmedDurationMs.coerceAtLeast(1000L)
             val audioBitrateKbps = when (project.exportPreset) {
                 ExportPreset.WHATSAPP_STATUS -> 96
-                ExportPreset.ARCHIVE_HEVC -> 128
-                ExportPreset.INSTAGRAM_REELS -> 160
-                ExportPreset.CUSTOM_MB -> if (project.exportTargetMb <= 10) 96 else 128
+                ExportPreset.ARCHIVE_HEVC -> project.exportAudioBitrateKbps.coerceIn(96, 192)
+                ExportPreset.INSTAGRAM_REELS -> maxOf(160, project.exportAudioBitrateKbps)
+                ExportPreset.CUSTOM_MB -> if (project.exportTargetMb <= 10) 96 else project.exportAudioBitrateKbps.coerceIn(64, 256)
             }
 
             val bitrateEstimate = ExportBitrateCalculator.calculate(
@@ -166,29 +166,106 @@ object ExportEngine {
         audioBitrateBps: Int,
         onTransformProgress: (Float) -> Unit
     ) = withContext(Dispatchers.Main) {
-        val videoEffects = buildVideoEffects(project)
-        val effects = Effects(emptyList(), videoEffects)
+        val videoEffects = buildVideoEffects(context, project)
+        val audioProcessors = EffectsPipeline.buildAudioProcessors(project)
+        val effects = Effects(audioProcessors, videoEffects)
 
         val sequenceBuilder = EditedMediaItemSequence.Builder()
-        val segments = project.activeExportSegments
         val sourceUri = Uri.parse(project.videoUri)
 
-        segments.forEach { seg ->
-            val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(seg.startMs.coerceAtLeast(0L))
-                .setEndPositionMs(seg.endMs.coerceAtLeast(seg.startMs + 100L))
-                .build()
-            val mediaItem = MediaItem.Builder()
-                .setUri(sourceUri)
-                .setClippingConfiguration(clippingConfig)
-                .build()
-            val editedItem = EditedMediaItem.Builder(mediaItem)
-                .setEffects(effects)
-                .build()
-            sequenceBuilder.addItem(editedItem)
+        if (project.clips.isNotEmpty() && !project.cleanCutEnabled) {
+            project.clips.forEach { clip ->
+                if (clip.isFreezeFrame) {
+                    val freezeAt = clip.freezeAtSourceMs.coerceAtLeast(0L)
+                    val freezeClipConfig = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(freezeAt)
+                        .setEndPositionMs((freezeAt + 250L).coerceAtMost(project.durationMs.coerceAtLeast(freezeAt + 250L)))
+                        .build()
+                    val freezeMediaItem = MediaItem.Builder()
+                        .setUri(sourceUri)
+                        .setClippingConfiguration(freezeClipConfig)
+                        .build()
+                    sequenceBuilder.addItem(
+                        EditedMediaItem.Builder(freezeMediaItem)
+                            .setEffects(Effects(emptyList(), videoEffects))
+                            .setRemoveAudio(true)
+                            .build()
+                    )
+                } else {
+                    val clipStart = clip.sourceStartMs.coerceAtLeast(0L)
+                    val clipEnd = clip.sourceEndMs.coerceAtLeast(clipStart + 100L)
+                    val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clipStart)
+                        .setEndPositionMs(clipEnd)
+                        .build()
+                    val mediaItem = MediaItem.Builder()
+                        .setUri(sourceUri)
+                        .setClippingConfiguration(clippingConfig)
+                        .build()
+                    val clipVideoFx = buildList {
+                        EffectsPipeline.buildTransformMatrixEffect(project, clip)?.let { add(it) }
+                        addAll(videoEffects)
+                    }
+                    val clipAudioFx = EffectsPipeline.buildAudioProcessors(
+                        project = project,
+                        clipSpeed = clip.speed,
+                        durationMs = clip.durationMs
+                    )
+                    sequenceBuilder.addItem(
+                        EditedMediaItem.Builder(mediaItem)
+                            .setEffects(Effects(clipAudioFx, clipVideoFx))
+                            .setRemoveAudio(project.audioMastering.originalMuted)
+                            .build()
+                    )
+                }
+            }
+        } else {
+            val segments = project.activeExportSegments
+            segments.forEach { seg ->
+                val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(seg.startMs.coerceAtLeast(0L))
+                    .setEndPositionMs(seg.endMs.coerceAtLeast(seg.startMs + 100L))
+                    .build()
+                val mediaItem = MediaItem.Builder()
+                    .setUri(sourceUri)
+                    .setClippingConfiguration(clippingConfig)
+                    .build()
+                val editedItem = EditedMediaItem.Builder(mediaItem)
+                    .setEffects(effects)
+                    .setRemoveAudio(project.audioMastering.originalMuted)
+                    .build()
+                sequenceBuilder.addItem(editedItem)
+            }
         }
 
-        val composition = Composition.Builder(ImmutableList.of(sequenceBuilder.build())).build()
+        val allSequences = mutableListOf(sequenceBuilder.build())
+
+        // Mix additional offline audio tracks (Music, Voiceover, SFX) when accessible
+        project.audioTracks.filter { !it.isMuted && it.uriString.isNotBlank() }.forEach { track ->
+            runCatching {
+                val trackUri = Uri.parse(track.uriString)
+                val trackItem = MediaItem.Builder().setUri(trackUri).build()
+                val trackAudioFx = EffectsPipeline.buildAudioProcessors(
+                    project = project.copy(
+                        audioMastering = project.audioMastering.copy(
+                            originalVolume = track.volume,
+                            originalMuted = track.isMuted,
+                            originalFadeInSec = track.fadeInSec,
+                            originalFadeOutSec = track.fadeOutSec
+                        )
+                    ),
+                    clipSpeed = 1f,
+                    durationMs = (track.endMs - track.startMs).coerceAtLeast(500L)
+                )
+                val trackEdited = EditedMediaItem.Builder(trackItem)
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(trackAudioFx, emptyList()))
+                    .build()
+                allSequences.add(EditedMediaItemSequence.Builder().addItem(trackEdited).build())
+            }
+        }
+
+        val composition = Composition.Builder(ImmutableList.copyOf(allSequences)).build()
 
         val encoderFactory = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(
@@ -257,15 +334,17 @@ object ExportEngine {
         }
     }
 
-    private fun buildVideoEffects(project: VideoProject): List<Effect> {
+    private fun buildVideoEffects(context: Context, project: VideoProject): List<Effect> {
         val effects = mutableListOf<Effect>()
         val sourceW = project.width.coerceAtLeast(320)
         val sourceH = project.height.coerceAtLeast(240)
 
-        // Optional FPS cap for Anti-Bloat presets (e.g., WhatsApp Status 30fps)
+        // Optional FPS cap for Anti-Bloat presets (e.g., WhatsApp Status 24/30fps)
         val targetFps = project.exportTargetFps
         if (targetFps != null && targetFps in 24..30) {
-            effects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
+            runCatching {
+                effects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
+            }
         }
 
         // Dynamic Auto-Reframe horizontal subject pan (16:9 -> 9:16 using ML Kit face keyframes)
@@ -285,6 +364,9 @@ object ExportEngine {
             }
         }
 
+        // Transform matrix (rotate 90/180/270, flip H/V, manual pan/zoom)
+        EffectsPipeline.buildTransformMatrixEffect(project)?.let { effects.add(it) }
+
         // Output aspect / resolution scaling
         val (outW, outH) = computeOutputDimensions(project)
         effects.add(
@@ -295,17 +377,20 @@ object ExportEngine {
             )
         )
 
-        // Auto-Blur face redaction overlay rendered over tracked ML Kit bounding boxes
-        if (project.autoBlurEnabled && project.faceTrackFrames.isNotEmpty()) {
-            val overlay = FaceBlurBitmapOverlay(
-                frames = project.faceTrackFrames,
-                width = outW.coerceAtMost(1080),
-                height = outH.coerceAtMost(1920),
-                intensity = project.blurIntensity,
-                blurStyle = project.blurStyle,
+        // Color adjustments & presets (RGB matrix)
+        runCatching {
+            EffectsPipeline.buildColorMatrixEffect(project.colorAdjustments)?.let { effects.add(it) }
+        }
+
+        // Composite overlay (Auto-Blur faces + manual zones, Mask, Text, Subtitles, Stickers/Watermark, Vignette, FX)
+        runCatching {
+            EffectsPipeline.buildCompositeOverlayEffect(
+                context = context,
+                project = project,
+                outW = outW,
+                outH = outH,
                 trimStartOffsetMs = project.trimStartMs
-            )
-            effects.add(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))
+            )?.let { effects.add(it) }
         }
 
         return effects
@@ -313,6 +398,12 @@ object ExportEngine {
 
     private fun computeOutputDimensions(project: VideoProject): Pair<Int, Int> {
         val ratio = project.reframeRatio.ratio
+        val explicitMaxH = when (project.exportResolutionLabel) {
+            "720p" -> 720
+            "1080p" -> 1080
+            "4K" -> 2160
+            else -> project.exportMaxHeight
+        }
         return when (project.exportPreset) {
             ExportPreset.INSTAGRAM_REELS -> 1080 to 1920
             ExportPreset.WHATSAPP_STATUS -> {
@@ -325,14 +416,14 @@ object ExportEngine {
                 }
             }
             else -> {
-                val maxH = project.exportMaxHeight ?: project.height.coerceAtLeast(720)
+                val maxH = explicitMaxH ?: project.height.coerceAtLeast(720)
                 if (ratio != null) {
                     if (ratio >= 1f) {
-                        val h = maxH.coerceAtMost(1080).makeEven()
+                        val h = maxH.coerceAtMost(2160).makeEven()
                         val w = (h * ratio).toInt().makeEven()
                         w to h
                     } else {
-                        val w = maxH.coerceAtMost(1080).makeEven()
+                        val w = maxH.coerceAtMost(2160).makeEven()
                         val h = (w / ratio).toInt().makeEven()
                         w to h
                     }

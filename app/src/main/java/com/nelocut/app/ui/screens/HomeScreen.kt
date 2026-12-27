@@ -63,13 +63,17 @@ import com.nelocut.app.ui.components.ProjectCard
 fun HomeScreen(
     projects: List<VideoProject>,
     isImporting: Boolean,
+    recoverableDraftId: String? = null,
     onVideoPicked: (android.net.Uri) -> Unit,
     onOpenProject: (String) -> Unit,
-    onDeleteProject: (String) -> Unit
+    onDeleteProject: (String) -> Unit,
+    onDuplicateProject: (String) -> Unit = {},
+    onRenameProject: (String, String) -> Unit = { _, _ -> },
+    onDismissRecoverDraft: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var filterMode by remember { mutableStateOf(0) } // 0 = Toate, 1 = Cu efecte
+    var filterMode by remember { mutableStateOf(0) } // 0 = Toate, 1 = Cu unelte
 
     val videoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -88,9 +92,7 @@ fun HomeScreen(
 
     val displayedProjects = remember(projects, filterMode) {
         if (filterMode == 1) {
-            projects.filter {
-                it.cleanCutEnabled || it.autoBlurEnabled || it.reframeRatio.ratio != null
-            }
+            projects.filter { it.hasAnyActiveTool }
         } else {
             projects
         }
@@ -240,6 +242,66 @@ fun HomeScreen(
                 }
             }
 
+            if (recoverableDraftId != null) {
+                val draft = projects.firstOrNull { it.id == recoverableDraftId }
+                if (draft != null) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Draft neterminat găsit",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = draft.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        onClick = { onDismissRecoverDraft() },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = "Ignoră",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = { onOpenProject(draft.id) },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {
+                                        Text(
+                                            text = "Reia",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (displayedProjects.isEmpty()) {
                 item {
                     EmptyHomeCard(
@@ -255,7 +317,8 @@ fun HomeScreen(
                     ProjectCard(
                         project = project,
                         onClick = { onOpenProject(project.id) },
-                        onDelete = { onDeleteProject(project.id) }
+                        onDelete = { onDeleteProject(project.id) },
+                        onDuplicate = { onDuplicateProject(project.id) }
                     )
                 }
             }

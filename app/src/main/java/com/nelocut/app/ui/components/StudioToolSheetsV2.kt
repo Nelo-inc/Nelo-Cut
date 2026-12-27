@@ -1,0 +1,1309 @@
+package com.nelocut.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FilterVintage
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NoiseAware
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Transform
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nelocut.app.data.EffectsPipeline
+import com.nelocut.app.model.AudioTrackKind
+import com.nelocut.app.model.ClipAnimationPreset
+import com.nelocut.app.model.ColorFilterPreset
+import com.nelocut.app.model.EqPreset
+import com.nelocut.app.model.ExportHistoryEntry
+import com.nelocut.app.model.KeyframeInterpolation
+import com.nelocut.app.model.KeyframeProperty
+import com.nelocut.app.model.MaskShape
+import com.nelocut.app.model.NoiseReductionPreset
+import com.nelocut.app.model.ReframeRatio
+import com.nelocut.app.model.SpeedRampPreset
+import com.nelocut.app.model.StickerItem
+import com.nelocut.app.model.StickerKind
+import com.nelocut.app.model.SubtitleCue
+import com.nelocut.app.model.TextOverlayItem
+import com.nelocut.app.model.TextStyleType
+import com.nelocut.app.model.TransitionType
+import com.nelocut.app.model.VideoProject
+import com.nelocut.app.model.VisualEffectType
+import com.nelocut.app.model.formatDuration
+import com.nelocut.app.model.formatFileSizeMb
+import com.nelocut.app.model.formatPreciseTime
+import java.util.UUID
+import kotlin.math.roundToInt
+
+// =====================================================================
+// Shared Material You Helpers for v2.0 Sheets
+// =====================================================================
+
+@Composable
+internal fun V2SheetHeader(icon: ImageVector, title: String, subtitle: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(46.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun V2LabeledSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps
+        )
+    }
+}
+
+@Composable
+internal fun V2InfoCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+// =====================================================================
+// 1. SPEED & SPEED RAMP
+// =====================================================================
+
+@Composable
+fun SpeedRampContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onConfirm: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val presets = listOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f)
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Speed,
+        title = "Viteză & Speed Ramp",
+        subtitle = "0.25× – 4.0× · păstrează pitch-ul natural al vocii"
+    )
+
+    Text("Preset-uri viteză", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        presets.forEach { spd ->
+            val selected = kotlin.math.abs(project.playbackSpeed - spd) < 0.03f
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { p ->
+                        val updatedClips = p.clips.map { c ->
+                            if (p.selectedClipId == null || c.id == p.selectedClipId) c.copy(speed = spd) else c
+                        }
+                        p.copy(playbackSpeed = spd, clips = updatedClips)
+                    }
+                },
+                label = { Text("${if (spd % 1f == 0f) spd.toInt() else spd}×") },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider(
+        label = "Viteză fină",
+        valueText = String.format("%.2f×", project.playbackSpeed),
+        value = project.playbackSpeed,
+        valueRange = 0.25f..4.0f,
+        onValueChange = { spd ->
+            onUpdateProject { p ->
+                val updatedClips = p.clips.map { c ->
+                    if (p.selectedClipId == null || c.id == p.selectedClipId) c.copy(speed = spd) else c
+                }
+                p.copy(playbackSpeed = spd, clips = updatedClips)
+            }
+        }
+    )
+
+    Text("Curbe Speed Ramp", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SpeedRampPreset.entries.forEach { ramp ->
+            FilterChip(
+                selected = project.speedRampPreset == ramp,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { it.copy(speedRampPreset = ramp) }
+                },
+                label = { Text(ramp.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2InfoCard {
+        Text(project.speedRampPreset.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Durată rezultată estimată: ${formatPreciseTime(project.trimmedDurationMs)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+
+    Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Aplică viteza")
+    }
+}
+
+// =====================================================================
+// 2. TRANSFORM (Rotate, Flip, Aspect/Crop, Manual Pan & Zoom)
+// =====================================================================
+
+@Composable
+fun TransformContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onConfirm: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Transform,
+        title = "Transformă",
+        subtitle = "Rotire, oglindire, aspect ratio și zoom manual"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilledTonalButton(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject { it.copy(rotationDeg = (it.rotationDeg + 90) % 360) }
+            },
+            shape = CircleShape,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("${project.rotationDeg}°")
+        }
+        FilledTonalButton(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject { it.copy(flipHorizontal = !it.flipHorizontal) }
+            },
+            shape = CircleShape,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (project.flipHorizontal) "Flip H ✓" else "Flip H")
+        }
+        FilledTonalButton(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onUpdateProject { it.copy(flipVertical = !it.flipVertical) }
+            },
+            shape = CircleShape,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(if (project.flipVertical) "Flip V ✓" else "Flip V")
+        }
+    }
+
+    Text("Aspect Ratio", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ReframeRatio.entries.forEach { ratio ->
+            FilterChip(
+                selected = project.reframeRatio == ratio,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { it.copy(reframeRatio = ratio) }
+                },
+                label = { Text(ratio.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Zoom manual", String.format("%.2f×", project.cropZoom), project.cropZoom, 1f..3.0f) { z ->
+        onUpdateProject { it.copy(cropZoom = z) }
+    }
+    V2LabeledSlider("Pan Orizontal", "${(project.cropPanX * 100).roundToInt()}%", project.cropPanX, -0.5f..0.5f) { x ->
+        onUpdateProject { it.copy(cropPanX = x) }
+    }
+    V2LabeledSlider("Pan Vertical", "${(project.cropPanY * 100).roundToInt()}%", project.cropPanY, -0.5f..0.5f) { y ->
+        onUpdateProject { it.copy(cropPanY = y) }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = {
+                onUpdateProject { it.copy(rotationDeg = 0, flipHorizontal = false, flipVertical = false, cropZoom = 1f, cropPanX = 0f, cropPanY = 0f) }
+            },
+            shape = CircleShape,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text("Resetează")
+        }
+        Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.weight(1.4f)) {
+            Text("Aplică")
+        }
+    }
+}
+
+// =====================================================================
+// 3. FREEZE FRAME
+// =====================================================================
+
+@Composable
+fun FreezeFrameContent(
+    currentPositionMs: Long,
+    onInsertFreeze: (Long) -> Unit
+) {
+    var durSec by remember { mutableFloatStateOf(2.0f) }
+    val haptics = LocalHapticFeedback.current
+
+    V2SheetHeader(
+        icon = Icons.Rounded.AcUnit,
+        title = "Freeze Frame",
+        subtitle = "Îngheață cadrul de la ${formatPreciseTime(currentPositionMs)}"
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(1f, 2f, 3f, 5f).forEach { s ->
+            FilterChip(
+                selected = kotlin.math.abs(durSec - s) < 0.1f,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    durSec = s
+                },
+                label = { Text("${s.toInt()}s") },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Durată înghețare", String.format("%.1fs", durSec), durSec, 1f..5f) { durSec = it }
+
+    Button(
+        onClick = { onInsertFreeze((durSec * 1000f).toLong()) },
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth().height(50.dp)
+    ) {
+        Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Inserează Freeze Frame")
+    }
+}
+
+// =====================================================================
+// 4. KEYFRAMES & ANIMATIONS
+// =====================================================================
+
+@Composable
+fun KeyframesContent(
+    project: VideoProject,
+    currentPositionMs: Long,
+    onAddKeyframe: (KeyframeProperty, Float, KeyframeInterpolation) -> Unit,
+    onRemoveKeyframe: (String) -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    var selectedProp by remember { mutableStateOf(KeyframeProperty.SCALE) }
+    var selectedInterp by remember { mutableStateOf(KeyframeInterpolation.SMOOTH) }
+    var kfValue by remember(selectedProp) { mutableFloatStateOf(selectedProp.default) }
+    val activeClip = project.effectiveClips.firstOrNull { it.id == project.selectedClipId } ?: project.effectiveClips.firstOrNull()
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Diamond,
+        title = "Keyframes & Animații",
+        subtitle = "La playhead: ${formatPreciseTime(currentPositionMs)}"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KeyframeProperty.entries.forEach { prop ->
+            FilterChip(
+                selected = selectedProp == prop,
+                onClick = { selectedProp = prop },
+                label = { Text(prop.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider(
+        label = selectedProp.label,
+        valueText = String.format("%.2f%s", kfValue, selectedProp.unit),
+        value = kfValue,
+        valueRange = selectedProp.min..selectedProp.max,
+        onValueChange = { kfValue = it }
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KeyframeInterpolation.entries.forEach { interp ->
+            FilterChip(
+                selected = selectedInterp == interp,
+                onClick = { selectedInterp = interp },
+                label = { Text(interp.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    Button(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onAddKeyframe(selectedProp, kfValue, selectedInterp)
+        },
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Adaugă keyframe aici")
+    }
+
+    Text("Animații rapide clip", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ClipAnimationPreset.entries.forEach { anim ->
+            FilterChip(
+                selected = activeClip?.animation == anim,
+                onClick = {
+                    val targetId = activeClip?.id
+                    onUpdateProject { p ->
+                        p.copy(clips = p.effectiveClips.map { if (it.id == targetId) it.copy(animation = anim) else it })
+                    }
+                },
+                label = { Text(anim.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    val kfs = activeClip?.keyframes ?: emptyList()
+    if (kfs.isNotEmpty()) {
+        V2InfoCard {
+            Text("Keyframes pe clip (${kfs.size})", style = MaterialTheme.typography.labelLarge)
+            kfs.take(8).forEach { kf ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${formatPreciseTime(kf.timeMs)} · ${kf.property.label}: ${String.format("%.2f", kf.value)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    IconButton(onClick = { onRemoveKeyframe(kf.id) }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 5. TRANSITIONS
+// =====================================================================
+
+@Composable
+fun TransitionsContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onConfirm: () -> Unit
+) {
+    val activeClip = project.effectiveClips.firstOrNull { it.id == project.selectedClipId } ?: project.effectiveClips.firstOrNull()
+    val currentType = activeClip?.transitionAfter ?: TransitionType.CUT
+    val currentDurSec = (activeClip?.transitionDurationMs ?: 400L) / 1000f
+
+    V2SheetHeader(
+        icon = Icons.Rounded.SwapHoriz,
+        title = "Tranziții între clipuri",
+        subtitle = "Se aplică după segmentul activ (${project.effectiveClips.size} segmente)"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TransitionType.entries.forEach { t ->
+            FilterChip(
+                selected = currentType == t,
+                onClick = {
+                    val targetId = activeClip?.id
+                    onUpdateProject { p ->
+                        p.copy(clips = p.effectiveClips.map { if (it.id == targetId) it.copy(transitionAfter = t) else it })
+                    }
+                },
+                label = { Text(t.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Durată tranziție", String.format("%.1fs", currentDurSec), currentDurSec, 0.2f..1.5f) { sec ->
+        val targetId = activeClip?.id
+        onUpdateProject { p ->
+            p.copy(clips = p.effectiveClips.map { if (it.id == targetId) it.copy(transitionDurationMs = (sec * 1000f).toLong()) else it })
+        }
+    }
+
+    Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+        Text("Salvează tranziția")
+    }
+}
+
+// =====================================================================
+// 6. TEXT OVERLAYS
+// =====================================================================
+
+@Composable
+fun TextOverlayContent(
+    project: VideoProject,
+    currentPositionMs: Long,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    var draftText by remember { mutableStateOf("") }
+    var style by remember { mutableStateOf(TextStyleType.TONAL_PILL) }
+    var font by remember { mutableStateOf("Sans") }
+    var anim by remember { mutableStateOf(ClipAnimationPreset.FADE) }
+    var scale by remember { mutableFloatStateOf(1.0f) }
+
+    V2SheetHeader(
+        icon = Icons.Rounded.TextFields,
+        title = "Text & Etichete",
+        subtitle = "Poți trage textul direct peste preview"
+    )
+
+    OutlinedTextField(
+        value = draftText,
+        onValueChange = { draftText = it },
+        label = { Text("Scrie textul…") },
+        singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextStyleType.entries.forEach { st ->
+            FilterChip(selected = style == st, onClick = { style = st }, label = { Text(st.label) }, shape = CircleShape)
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Sans", "Serif", "Mono").forEach { fn ->
+            FilterChip(selected = font == fn, onClick = { font = fn }, label = { Text(fn) }, shape = CircleShape)
+        }
+    }
+
+    V2LabeledSlider("Mărime", "${(scale * 100).roundToInt()}%", scale, 0.6f..2.0f) { scale = it }
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ClipAnimationPreset.entries.forEach { a ->
+            FilterChip(selected = anim == a, onClick = { anim = a }, label = { Text(a.label) }, shape = CircleShape)
+        }
+    }
+
+    Button(
+        onClick = {
+            if (draftText.isNotBlank()) {
+                val endMs = (currentPositionMs + 4000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L))
+                val item = TextOverlayItem(
+                    text = draftText.trim(),
+                    startMs = currentPositionMs,
+                    endMs = endMs,
+                    style = style,
+                    fontFamily = font,
+                    scale = scale,
+                    animation = anim
+                )
+                onUpdateProject { it.copy(textOverlays = it.textOverlays + item) }
+                draftText = ""
+            }
+        },
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Adaugă la ${formatPreciseTime(currentPositionMs)}")
+    }
+
+    if (project.textOverlays.isNotEmpty()) {
+        V2InfoCard {
+            Text("Straturi text (${project.textOverlays.size})", style = MaterialTheme.typography.labelLarge)
+            project.textOverlays.forEach { item ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${formatPreciseTime(item.startMs)} – ${formatPreciseTime(item.endMs)} · ${item.style.label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = {
+                        onUpdateProject { p -> p.copy(textOverlays = p.textOverlays.filterNot { it.id == item.id }) }
+                    }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 7. SUBTITLES (.SRT / .VTT offline import/export + quick editor)
+// =====================================================================
+
+@Composable
+fun SubtitlesContent(
+    project: VideoProject,
+    currentPositionMs: Long,
+    onImportSrt: () -> Unit,
+    onExportSrt: () -> Unit,
+    onExportVtt: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    var cueText by remember { mutableStateOf("") }
+
+    V2SheetHeader(
+        icon = Icons.Rounded.ClosedCaption,
+        title = "Subtitrări Offline",
+        subtitle = "Import/export .srt & .vtt, editor rapid de linii"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = onImportSrt, shape = CircleShape, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Import")
+        }
+        OutlinedButton(onClick = onExportSrt, shape = CircleShape, modifier = Modifier.weight(1f), enabled = project.subtitles.isNotEmpty()) {
+            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(".SRT")
+        }
+        OutlinedButton(onClick = onExportVtt, shape = CircleShape, modifier = Modifier.weight(1f), enabled = project.subtitles.isNotEmpty()) {
+            Text(".VTT")
+        }
+    }
+
+    OutlinedTextField(
+        value = cueText,
+        onValueChange = { cueText = it },
+        label = { Text("Adaugă linie la ${formatPreciseTime(currentPositionMs)}") },
+        singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Button(
+        onClick = {
+            if (cueText.isNotBlank()) {
+                val cue = SubtitleCue(
+                    startMs = currentPositionMs,
+                    endMs = (currentPositionMs + 2500L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 500L)),
+                    text = cueText.trim()
+                )
+                onUpdateProject { p -> p.copy(subtitles = (p.subtitles + cue).sortedBy { it.startMs }) }
+                cueText = ""
+            }
+        },
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Adaugă subtitrare")
+    }
+
+    V2InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Text(
+                "Transcriere automată offline: gata de activare când adaugi un model local Whisper/Vosk.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (project.subtitles.isNotEmpty()) {
+        V2InfoCard {
+            Text("Linii (${project.subtitles.size})", style = MaterialTheme.typography.labelLarge)
+            project.subtitles.take(12).forEach { cue ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${formatPreciseTime(cue.startMs)} → ${formatPreciseTime(cue.endMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(cue.text, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    }
+                    IconButton(onClick = { onUpdateProject { p -> p.copy(subtitles = p.subtitles.filterNot { it.id == cue.id }) } }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 8. STICKERS & WATERMARK / LOGO
+// =====================================================================
+
+@Composable
+fun StickersWatermarkContent(
+    project: VideoProject,
+    currentPositionMs: Long,
+    onPickLogoImage: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val emojis = listOf("✨", "🔥", "🎬", "❤️", "😂", "⭐", "🚀", "👀", "⚡", "🎯", "NEW", "LIVE", "HD")
+    var opacity by remember { mutableFloatStateOf(0.9f) }
+
+    V2SheetHeader(
+        icon = Icons.Rounded.EmojiEmotions,
+        title = "Stickere & Watermark",
+        subtitle = "Badge-uri locale, emoji și logo propriu"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        emojis.forEach { sym ->
+            FilterChip(
+                selected = false,
+                onClick = {
+                    val item = StickerItem(
+                        kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
+                        symbol = sym,
+                        startMs = currentPositionMs,
+                        endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                        opacity = opacity
+                    )
+                    onUpdateProject { it.copy(stickers = it.stickers + item) }
+                },
+                label = { Text(sym) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Opacitate implicită", "${(opacity * 100).roundToInt()}%", opacity, 0.2f..1.0f) { opacity = it }
+
+    FilledTonalButton(onClick = onPickLogoImage, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Încarcă logo / watermark din galerie")
+    }
+
+    if (project.stickers.isNotEmpty()) {
+        V2InfoCard {
+            Text("Active (${project.stickers.size})", style = MaterialTheme.typography.labelLarge)
+            project.stickers.forEach { st ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (st.isWatermark) "Watermark logo" else "${st.symbol} · ${formatPreciseTime(st.startMs)}", style = MaterialTheme.typography.bodySmall)
+                    IconButton(onClick = { onUpdateProject { p -> p.copy(stickers = p.stickers.filterNot { it.id == st.id }) } }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 9. AUDIO MIX
+// =====================================================================
+
+@Composable
+fun AudioMixContent(
+    project: VideoProject,
+    onPickBackgroundMusic: () -> Unit,
+    onPickSfx: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val m = project.audioMastering
+
+    V2SheetHeader(
+        icon = Icons.Rounded.MusicNote,
+        title = "Mixaj Audio",
+        subtitle = "Volum separat, muzică de fundal, SFX și Fade-In/Out"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Dezactivează sunet original", style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = m.originalMuted,
+            onCheckedChange = { muted ->
+                onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalMuted = muted)) }
+            }
+        )
+    }
+
+    V2LabeledSlider(
+        "Volum clip original",
+        if (m.originalMuted) "Mute" else "${(m.originalVolume * 100).roundToInt()}%",
+        m.originalVolume,
+        0f..2f
+    ) { v -> onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalVolume = v, originalMuted = v <= 0.01f)) } }
+
+    V2LabeledSlider("Fade-In", String.format("%.1fs", m.originalFadeInSec), m.originalFadeInSec, 0f..3f) { v ->
+        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeInSec = v)) }
+    }
+    V2LabeledSlider("Fade-Out", String.format("%.1fs", m.originalFadeOutSec), m.originalFadeOutSec, 0f..3f) { v ->
+        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeOutSec = v)) }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = onPickBackgroundMusic, shape = CircleShape, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Muzică")
+        }
+        OutlinedButton(onClick = onPickSfx, shape = CircleShape, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("SFX")
+        }
+    }
+
+    if (project.audioTracks.isNotEmpty()) {
+        V2InfoCard {
+            Text("Piste audio (${project.audioTracks.size})", style = MaterialTheme.typography.labelLarge)
+            project.audioTracks.forEach { tr ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${tr.kind.label}: ${tr.title}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = {
+                            onUpdateProject { p ->
+                                p.copy(audioTracks = p.audioTracks.map { if (it.id == tr.id) it.copy(isMuted = !it.isMuted) else it })
+                            }
+                        }) {
+                            Icon(if (tr.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onUpdateProject { p -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == tr.id }) } }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Slider(
+                        value = tr.volume,
+                        onValueChange = { v ->
+                            onUpdateProject { p ->
+                                p.copy(audioTracks = p.audioTracks.map { if (it.id == tr.id) it.copy(volume = v) else it })
+                            }
+                        },
+                        valueRange = 0f..2f
+                    )
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// 10. VOICEOVER
+// =====================================================================
+
+@Composable
+fun VoiceoverContent(
+    isRecording: Boolean,
+    micLevel: Float,
+    recordedDurationMs: Long,
+    currentPositionMs: Long,
+    onStartRecord: () -> Unit,
+    onStopRecord: () -> Unit,
+    onCancelRecord: () -> Unit
+) {
+    V2SheetHeader(
+        icon = Icons.Rounded.Mic,
+        title = "Voiceover",
+        subtitle = "Înregistrare microfon sincronizată la ${formatPreciseTime(currentPositionMs)}"
+    )
+
+    V2InfoCard {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isRecording) "Se înregistrează…" else "Pregătit pentru înregistrare", style = MaterialTheme.typography.titleSmall)
+            Text(formatPreciseTime(recordedDurationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        LinearProgressIndicator(
+            progress = { micLevel.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+            strokeCap = StrokeCap.Round
+        )
+    }
+
+    if (isRecording) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCancelRecord, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                Text("Anulează")
+            }
+            Button(onClick = onStopRecord, shape = CircleShape, modifier = Modifier.weight(1.4f)) {
+                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Oprește și salvează")
+            }
+        }
+    } else {
+        Button(onClick = onStartRecord, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Începe înregistrarea")
+        }
+    }
+}
+
+// =====================================================================
+// 11. AUDIO CLEAN (Noise Reduction, Voice Boost, LUFS, 3-band EQ)
+// =====================================================================
+
+@Composable
+fun AudioCleanContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val m = project.audioMastering
+
+    V2SheetHeader(
+        icon = Icons.Rounded.NoiseAware,
+        title = "Curăță Audio",
+        subtitle = "Noise Reduction, Voice Boost, normalizare LUFS și EQ"
+    )
+
+    Text("Noise Reduction (Noise Gate)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoiseReductionPreset.entries.forEach { nr ->
+            FilterChip(
+                selected = m.noiseReduction == nr,
+                onClick = { onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(noiseReduction = nr)) } },
+                label = { Text(nr.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text("Voice Boost / Normalizare", style = MaterialTheme.typography.bodyMedium)
+            Text("Țintă: ${m.targetLufs.roundToInt()} LUFS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = m.voiceBoost,
+            onCheckedChange = { onUpdateProject { p -> p.copy(audioMastering = p.audioMastering.copy(voiceBoost = it)) } }
+        )
+    }
+
+    Text("Preset EQ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        EqPreset.entries.forEach { eq ->
+            FilterChip(
+                selected = m.eqPreset == eq,
+                onClick = {
+                    onUpdateProject {
+                        it.copy(
+                            audioMastering = it.audioMastering.copy(
+                                eqPreset = eq,
+                                eqBassDb = eq.bass,
+                                eqVocalDb = eq.vocal,
+                                eqTrebleDb = eq.treble
+                            )
+                        )
+                    }
+                },
+                label = { Text(eq.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Bass", "${m.eqBassDb.roundToInt()} dB", m.eqBassDb, -6f..6f) { v ->
+        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(eqBassDb = v)) }
+    }
+    V2LabeledSlider("Vocal", "${m.eqVocalDb.roundToInt()} dB", m.eqVocalDb, -6f..6f) { v ->
+        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(eqVocalDb = v)) }
+    }
+    V2LabeledSlider("Treble", "${m.eqTrebleDb.roundToInt()} dB", m.eqTrebleDb, -6f..6f) { v ->
+        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(eqTrebleDb = v)) }
+    }
+}
+
+// =====================================================================
+// 12. COLOR ADJUSTMENTS
+// =====================================================================
+
+@Composable
+fun ColorAdjustContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val c = project.colorAdjustments
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Palette,
+        title = "Ajustări Vizuale",
+        subtitle = "Preset-uri și reglaje fine prin RGB Matrix în Media3"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ColorFilterPreset.entries.forEach { preset ->
+            FilterChip(
+                selected = c.preset == preset,
+                onClick = {
+                    onUpdateProject {
+                        it.copy(
+                            colorAdjustments = it.colorAdjustments.copy(
+                                preset = preset,
+                                brightness = preset.brightness,
+                                contrast = preset.contrast,
+                                saturation = preset.saturation,
+                                temperature = preset.temperature,
+                                tint = preset.tint,
+                                vignette = preset.vignette,
+                                fade = preset.fade
+                            )
+                        )
+                    }
+                },
+                label = { Text(preset.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Luminozitate", "${(c.brightness * 100).roundToInt()}", c.brightness, -0.5f..0.5f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(brightness = v)) }
+    }
+    V2LabeledSlider("Contrast", "${(c.contrast * 100).roundToInt()}", c.contrast, -0.5f..0.8f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(contrast = v)) }
+    }
+    V2LabeledSlider("Saturație", "${(c.saturation * 100).roundToInt()}", c.saturation, -1f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(saturation = v)) }
+    }
+    V2LabeledSlider("Temperatură", "${(c.temperature * 100).roundToInt()}", c.temperature, -1f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(temperature = v)) }
+    }
+    V2LabeledSlider("Tint", "${(c.tint * 100).roundToInt()}", c.tint, -1f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(tint = v)) }
+    }
+    V2LabeledSlider("Vignette", "${(c.vignette * 100).roundToInt()}%", c.vignette, 0f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(vignette = v)) }
+    }
+    V2LabeledSlider("Sharpness", "${(c.sharpness * 100).roundToInt()}%", c.sharpness, 0f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(sharpness = v)) }
+    }
+    V2LabeledSlider("Fade", "${(c.fade * 100).roundToInt()}%", c.fade, 0f..1f) { v ->
+        onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(fade = v)) }
+    }
+
+    OutlinedButton(
+        onClick = { onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(preset = ColorFilterPreset.NATURAL, brightness = 0f, contrast = 0f, saturation = 0f, temperature = 0f, tint = 0f, vignette = 0f, sharpness = 0f, fade = 0f)) } },
+        shape = CircleShape,
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Resetează culoarea") }
+}
+
+// =====================================================================
+// 13. LUT & VISUAL EFFECTS
+// =====================================================================
+
+@Composable
+fun LutEffectsContent(
+    project: VideoProject,
+    onPickCubeLut: () -> Unit,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val c = project.colorAdjustments
+
+    V2SheetHeader(
+        icon = Icons.Rounded.FilterVintage,
+        title = "LUT & Efecte Vizuale",
+        subtitle = "Suport .cube local, efecte offline și Split Before/After"
+    )
+
+    FilledTonalButton(onClick = onPickCubeLut, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (c.lutName != null) "LUT: ${c.lutName}" else "Importă fișier .cube LUT")
+    }
+
+    if (c.lutPath != null) {
+        V2LabeledSlider("Intensitate LUT", "${(c.lutIntensity * 100).roundToInt()}%", c.lutIntensity, 0f..1f) { v ->
+            onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(lutIntensity = v)) }
+        }
+    }
+
+    Text("Efecte vizuale", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        VisualEffectType.entries.forEach { fx ->
+            FilterChip(
+                selected = c.visualEffect == fx,
+                onClick = { onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(visualEffect = fx)) } },
+                label = { Text(fx.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    if (c.visualEffect != VisualEffectType.NONE) {
+        V2LabeledSlider("Intensitate efect", "${(c.effectIntensity * 100).roundToInt()}%", c.effectIntensity, 0f..1f) { v ->
+            onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(effectIntensity = v)) }
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Compare, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Split Before / After", style = MaterialTheme.typography.bodyMedium)
+        }
+        Switch(
+            checked = c.splitBeforeAfter,
+            onCheckedChange = { onUpdateProject { p -> p.copy(colorAdjustments = p.colorAdjustments.copy(splitBeforeAfter = it)) } }
+        )
+    }
+}
+
+// =====================================================================
+// 14. MASK / DECUPAJ
+// =====================================================================
+
+@Composable
+fun MaskContent(
+    project: VideoProject,
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+) {
+    val mask = project.maskSettings
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Layers,
+        title = "Decupaj / Mask",
+        subtitle = "Mască dreptunghi, cerc sau oval feather cu invertire"
+    )
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Activează masca", style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = mask.enabled,
+            onCheckedChange = { onUpdateProject { p -> p.copy(maskSettings = p.maskSettings.copy(enabled = it)) } }
+        )
+    }
+
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MaskShape.entries.forEach { shape ->
+            FilterChip(
+                selected = mask.shape == shape,
+                onClick = { onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(shape = shape, enabled = shape != MaskShape.NONE)) } },
+                label = { Text(shape.label) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    V2LabeledSlider("Lățime", "${(mask.width * 100).roundToInt()}%", mask.width, 0.2f..1.0f) { v ->
+        onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(width = v)) }
+    }
+    V2LabeledSlider("Înălțime", "${(mask.height * 100).roundToInt()}%", mask.height, 0.2f..1.0f) { v ->
+        onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(height = v)) }
+    }
+    V2LabeledSlider("Feather (margini)", "${(mask.feather * 100).roundToInt()}%", mask.feather, 0f..0.6f) { v ->
+        onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(feather = v)) }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Invertește masca", style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = mask.invert,
+            onCheckedChange = { onUpdateProject { p -> p.copy(maskSettings = p.maskSettings.copy(invert = it)) } }
+        )
+    }
+}
+
+// =====================================================================
+// 15. MEDIA INFO / DEBUG DIAGNOSTICS
+// =====================================================================
+
+@Composable
+fun MediaInfoContent(
+    project: VideoProject,
+    exportHistory: List<ExportHistoryEntry>,
+    onClearHistory: () -> Unit
+) {
+    val context = LocalContext.current
+    val caps = remember { EffectsPipeline.checkCapabilities(context) }
+
+    V2SheetHeader(
+        icon = Icons.Rounded.Info,
+        title = "Info / Debug Media",
+        subtitle = "Diagnostic sursă, compatibilitate encoder și spațiu stocare"
+    )
+
+    V2InfoCard {
+        InfoRow("Rezoluție sursă", "${project.width} × ${project.height} (${project.resolutionLabel})")
+        InfoRow("FPS sursă", String.format("%.1f fps", project.sourceFps))
+        InfoRow("Codec sursă", project.sourceCodec)
+        InfoRow("Durată totală", formatDuration(project.durationMs))
+        InfoRow("Mărime fișier", formatFileSizeMb(project.sizeBytes))
+        InfoRow("Spațiu liber", "${caps.freeStorageMb} MB")
+        InfoRow("Encodere hardware", buildString {
+            if (caps.supportsH264) append("H.264 ")
+            if (caps.supportsHevc) append("HEVC ")
+            if (caps.supports4kEncode) append("4K")
+        }.ifBlank { "Fallback software" })
+    }
+
+    if (caps.freeStorageMb in 1..500) {
+        V2InfoCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Text("Spațiu liber scăzut (< 500 MB). Eliberează memorie înainte de export 4K.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    if (exportHistory.isNotEmpty()) {
+        V2InfoCard {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Istoric exporturi (${exportHistory.size})", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(onClick = onClearHistory) { Text("Golește") }
+            }
+            exportHistory.take(5).forEach { entry ->
+                val actualMb = entry.finalSizeBytes / (1024.0 * 1024.0)
+                Text(
+                    "${entry.projectTitle} · ${entry.resolutionLabel} ${entry.fps}fps ${entry.codec} · Estim: ${String.format("%.1f", entry.estimatedMb)} MB vs Final: ${String.format("%.1f", actualMb)} MB",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}

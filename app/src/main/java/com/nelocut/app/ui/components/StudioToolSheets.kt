@@ -64,7 +64,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nelocut.app.data.ExportStatus
 import com.nelocut.app.model.ExportBitrateCalculator
+import com.nelocut.app.model.ExportHistoryEntry
 import com.nelocut.app.model.ExportPreset
+import com.nelocut.app.model.KeyframeInterpolation
+import com.nelocut.app.model.KeyframeProperty
+import com.nelocut.app.model.ManualBlurRegion
 import com.nelocut.app.model.ReframeRatio
 import com.nelocut.app.model.StudioTool
 import com.nelocut.app.model.VideoProject
@@ -85,6 +89,11 @@ fun StudioToolBottomSheet(
     isAnalyzingFaces: Boolean,
     faceAnalysisProgress: Float,
     faceAnalysisMessage: String?,
+    currentPositionMs: Long = 0L,
+    exportHistory: List<ExportHistoryEntry> = emptyList(),
+    isRecordingVoiceover: Boolean = false,
+    voiceoverMicLevel: Float = 0f,
+    voiceoverDurationMs: Long = 0L,
     onDismiss: () -> Unit,
     onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
     onStartExport: () -> Unit,
@@ -94,7 +103,21 @@ fun StudioToolBottomSheet(
     onApplyJumpCuts: () -> Boolean,
     onResetCleanCut: () -> Unit,
     onAnalyzeFaces: () -> Unit,
-    onActionFeedback: (String) -> Unit
+    onActionFeedback: (String) -> Unit,
+    onInsertFreezeFrame: (Long) -> Unit = {},
+    onAddKeyframe: (KeyframeProperty, Float, KeyframeInterpolation) -> Unit = { _, _, _ -> },
+    onRemoveKeyframe: (String) -> Unit = {},
+    onImportSrt: () -> Unit = {},
+    onExportSrt: () -> Unit = {},
+    onExportVtt: () -> Unit = {},
+    onPickLogoImage: () -> Unit = {},
+    onPickBackgroundMusic: () -> Unit = {},
+    onPickSfx: () -> Unit = {},
+    onStartVoiceover: () -> Unit = {},
+    onStopVoiceover: () -> Unit = {},
+    onCancelVoiceover: () -> Unit = {},
+    onPickCubeLut: () -> Unit = {},
+    onClearExportHistory: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalHapticFeedback.current
@@ -119,6 +142,7 @@ fun StudioToolBottomSheet(
                 StudioTool.EXPORT_MB -> ExportMbContent(
                     project = project,
                     exportStatus = exportStatus,
+                    exportHistory = exportHistory,
                     onUpdateProject = onUpdateProject,
                     onStartExport = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -174,7 +198,7 @@ fun StudioToolBottomSheet(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onActionFeedback(
                             if (project.autoBlurEnabled) {
-                                "Auto-Blur activat live (${project.blurStyle} · ${(project.blurIntensity * 100).roundToInt()}%)"
+                                "Auto-Blur activat live (${project.blurMode} · ${project.blurStyle} · ${(project.blurIntensity * 100).roundToInt()}%)"
                             } else {
                                 "Auto-Blur dezactivat"
                             }
@@ -201,6 +225,119 @@ fun StudioToolBottomSheet(
                         onDismiss()
                     }
                 )
+
+                StudioTool.SPEED -> SpeedRampContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject,
+                    onConfirm = {
+                        onActionFeedback("Viteză aplicată: ${String.format("%.2f×", project.playbackSpeed)} (${project.speedRampPreset.label})")
+                        onDismiss()
+                    }
+                )
+
+                StudioTool.TRANSFORM -> TransformContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject,
+                    onConfirm = {
+                        onActionFeedback("Transformare aplicată (${project.rotationDeg}° · ${project.reframeRatio.label})")
+                        onDismiss()
+                    }
+                )
+
+                StudioTool.FREEZE -> FreezeFrameContent(
+                    currentPositionMs = currentPositionMs,
+                    onInsertFreeze = { durMs ->
+                        onInsertFreezeFrame(durMs)
+                        onDismiss()
+                    }
+                )
+
+                StudioTool.KEYFRAMES -> KeyframesContent(
+                    project = project,
+                    currentPositionMs = currentPositionMs,
+                    onAddKeyframe = onAddKeyframe,
+                    onRemoveKeyframe = onRemoveKeyframe,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.TRANSITIONS -> TransitionsContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject,
+                    onConfirm = {
+                        onActionFeedback("Tranziția a fost salvată.")
+                        onDismiss()
+                    }
+                )
+
+                StudioTool.TEXT -> TextOverlayContent(
+                    project = project,
+                    currentPositionMs = currentPositionMs,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.SUBTITLES -> SubtitlesContent(
+                    project = project,
+                    currentPositionMs = currentPositionMs,
+                    onImportSrt = onImportSrt,
+                    onExportSrt = onExportSrt,
+                    onExportVtt = onExportVtt,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.STICKERS -> StickersWatermarkContent(
+                    project = project,
+                    currentPositionMs = currentPositionMs,
+                    onPickLogoImage = onPickLogoImage,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.AUDIO -> AudioMixContent(
+                    project = project,
+                    onPickBackgroundMusic = onPickBackgroundMusic,
+                    onPickSfx = onPickSfx,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.VOICEOVER -> VoiceoverContent(
+                    isRecording = isRecordingVoiceover,
+                    micLevel = voiceoverMicLevel,
+                    recordedDurationMs = voiceoverDurationMs,
+                    currentPositionMs = currentPositionMs,
+                    onStartRecord = onStartVoiceover,
+                    onStopRecord = onStopVoiceover,
+                    onCancelRecord = onCancelVoiceover
+                )
+
+                StudioTool.AUDIO_CLEAN -> AudioCleanContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.ADJUST -> ColorAdjustContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.LUT_EFFECTS -> LutEffectsContent(
+                    project = project,
+                    onPickCubeLut = onPickCubeLut,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.MASK -> MaskContent(
+                    project = project,
+                    onUpdateProject = onUpdateProject
+                )
+
+                StudioTool.INFO -> MediaInfoContent(
+                    project = project,
+                    exportHistory = exportHistory,
+                    onClearHistory = onClearExportHistory
+                )
+
+                StudioTool.SPLIT, StudioTool.REVERSE -> {
+                    onDismiss()
+                }
             }
         }
     }
@@ -253,6 +390,7 @@ private fun SheetHeader(
 private fun ExportMbContent(
     project: VideoProject,
     exportStatus: ExportStatus,
+    exportHistory: List<ExportHistoryEntry> = emptyList(),
     onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
     onStartExport: () -> Unit,
     onCancelExport: () -> Unit
@@ -636,6 +774,84 @@ private fun ExportMbContent(
         }
 
         ExportStatus.Idle -> {
+            // v2.0 Pro Export Controls (Resolution, FPS, Audio Bitrate, HDR/SDR)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Rezoluție & FPS export", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("Auto", "720p", "1080p", "4K").forEach { res ->
+                            FilterChip(
+                                selected = project.exportResolutionLabel == res,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdateProject { it.copy(exportResolutionLabel = res) }
+                                },
+                                label = { Text(res) },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(24, 30, 60).forEach { fps ->
+                            val selected = (project.exportTargetFps ?: 30) == fps
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdateProject { it.copy(exportTargetFps = fps) }
+                                },
+                                label = { Text("$fps fps") },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(96, 128, 192).forEach { ab ->
+                            FilterChip(
+                                selected = project.exportAudioBitrateKbps == ab,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdateProject { it.copy(exportAudioBitrateKbps = ab) }
+                                },
+                                label = { Text("$ab kbps") },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("HDR (metadata passthrough)", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = project.exportHdr,
+                            onCheckedChange = { hdr ->
+                                onUpdateProject { it.copy(exportHdr = hdr) }
+                            }
+                        )
+                    }
+                    if (exportHistory.isNotEmpty()) {
+                        val last = exportHistory.first()
+                        val actualMb = last.finalSizeBytes / (1024.0 * 1024.0)
+                        Text(
+                            text = "Ultimul export: estimat ${String.format("%.1f", last.estimatedMb)} MB vs final ${String.format("%.1f", actualMb)} MB",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
             Button(
                 onClick = onStartExport,
                 shape = CircleShape,
@@ -997,6 +1213,47 @@ private fun AutoBlurContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+
+    // v2.0 Extended Auto-Blur modes
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("Fețe", "Plăcuțe/Ecrane", "Zone manuale").forEach { mode ->
+            FilterChip(
+                selected = project.blurMode == mode,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onUpdateProject { it.copy(blurMode = mode, blurTarget = mode, autoBlurEnabled = true) }
+                },
+                label = { Text(mode) },
+                shape = CircleShape
+            )
+        }
+    }
+
+    if (project.blurMode != "Fețe") {
+        FilledTonalButton(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                val newRegion = ManualBlurRegion(
+                    label = "Zonă ${project.manualBlurRegions.size + 1}",
+                    startMs = 0L,
+                    endMs = project.durationMs.coerceAtLeast(60_000L)
+                )
+                onUpdateProject {
+                    it.copy(
+                        autoBlurEnabled = true,
+                        manualBlurRegions = it.manualBlurRegions + newRegion
+                    )
+                }
+            },
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("+ Adaugă zonă blur manuală (${project.manualBlurRegions.size})")
+        }
     }
 
     // M3 Switch: Blur fețe

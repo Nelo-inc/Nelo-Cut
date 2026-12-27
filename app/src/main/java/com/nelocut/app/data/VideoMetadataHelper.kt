@@ -50,6 +50,8 @@ object VideoMetadataHelper {
         var width = 1920
         var height = 1080
         var thumbnailPath: String? = null
+        var sourceFps = 30f
+        var sourceCodec = "—"
 
         val retriever = MediaMetadataRetriever()
         try {
@@ -67,6 +69,12 @@ object VideoMetadataHelper {
             val rotation = retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
             )?.toIntOrNull() ?: 0
+            val frameRateMeta = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE
+            )?.toFloatOrNull()
+            if (frameRateMeta != null && frameRateMeta > 1f) {
+                sourceFps = frameRateMeta
+            }
 
             if (rawWidth > 0 && rawHeight > 0) {
                 if (rotation == 90 || rotation == 270) {
@@ -93,6 +101,39 @@ object VideoMetadataHelper {
             runCatching { retriever.release() }
         }
 
+        // Extract codec MIME and precise FPS via MediaExtractor
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/")) {
+                    sourceCodec = when {
+                        mime.contains("hevc", true) -> "HEVC (H.265)"
+                        mime.contains("avc", true) -> "H.264 (AVC)"
+                        mime.contains("av01", true) -> "AV1"
+                        mime.contains("vp9", true) -> "VP9"
+                        else -> mime.removePrefix("video/").uppercase()
+                    }
+                    if (format.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) {
+                        runCatching {
+                            sourceFps = format.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat()
+                        }.onFailure {
+                            runCatching {
+                                sourceFps = format.getFloat(android.media.MediaFormat.KEY_FRAME_RATE)
+                            }
+                        }
+                    }
+                    break
+                }
+            }
+        } catch (_: Throwable) {
+            // Fallback cleanly if restricted
+        } finally {
+            runCatching { extractor.release() }
+        }
+
         VideoProject(
             id = projectId,
             title = displayName,
@@ -104,7 +145,9 @@ object VideoMetadataHelper {
             sizeBytes = sizeBytes,
             lastEditedMillis = System.currentTimeMillis(),
             trimStartMs = 0L,
-            trimEndMs = durationMs
+            trimEndMs = durationMs,
+            sourceFps = sourceFps.coerceIn(1f, 240f),
+            sourceCodec = sourceCodec
         )
     }
 

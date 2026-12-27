@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,6 +55,7 @@ fun NeloCutNavHost(
             HomeScreen(
                 projects = uiState.projects,
                 isImporting = uiState.isImporting,
+                recoverableDraftId = uiState.recoverableDraftId,
                 onVideoPicked = { uri ->
                     viewModel.importVideo(uri) { projectId ->
                         navController.navigate(Routes.studio(projectId))
@@ -64,6 +66,15 @@ fun NeloCutNavHost(
                 },
                 onDeleteProject = { projectId ->
                     viewModel.deleteProject(projectId)
+                },
+                onDuplicateProject = { projectId ->
+                    viewModel.duplicateProject(projectId)
+                },
+                onRenameProject = { projectId, title ->
+                    viewModel.renameProject(projectId, title)
+                },
+                onDismissRecoverDraft = {
+                    viewModel.dismissRecoverableDraft()
                 }
             )
         }
@@ -73,6 +84,10 @@ fun NeloCutNavHost(
             arguments = listOf(navArgument("projectId") { type = NavType.StringType })
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: return@composable
+            DisposableEffect(projectId) {
+                viewModel.markActiveDraft(projectId)
+                onDispose { viewModel.markActiveDraft(null) }
+            }
             val project = uiState.projects.firstOrNull { it.id == projectId }
             if (project != null) {
                 StudioScreen(
@@ -87,7 +102,7 @@ fun NeloCutNavHost(
                     faceAnalysisMessage = uiState.faceAnalysisMessage,
                     onBack = { navController.popBackStack() },
                     onUpdateProject = { transform ->
-                        viewModel.updateProject(transform = transform, projectId = projectId)
+                        viewModel.updateProject(projectId = projectId, transform = transform)
                     },
                     onStartExport = { viewModel.startExport(projectId) },
                     onCancelExport = { viewModel.cancelExport() },
@@ -102,7 +117,23 @@ fun NeloCutNavHost(
                     },
                     onApplyJumpCuts = { viewModel.applyCleanCutJumpCuts(projectId) },
                     onResetCleanCut = { viewModel.resetCleanCut(projectId) },
-                    onAnalyzeFaces = { viewModel.analyzeFacesOffline(projectId) }
+                    onAnalyzeFaces = { viewModel.analyzeFacesOffline(projectId) },
+                    exportHistory = uiState.exportHistory,
+                    canUndo = uiState.canUndo,
+                    canRedo = uiState.canRedo,
+                    onUndo = { viewModel.undo(projectId) },
+                    onRedo = { viewModel.redo(projectId) },
+                    onSplitAt = { pos -> viewModel.splitClipAt(projectId, pos) },
+                    onInsertFreezeFrame = { pos, dur -> viewModel.insertFreezeFrame(projectId, pos, dur) },
+                    onToggleReverseClip = { clipId -> viewModel.toggleReverseClip(projectId, clipId) },
+                    onAddMarker = { pos, note -> viewModel.addMarker(projectId, pos, note) },
+                    onAddKeyframe = { clipId, timeMs, prop, value, interp ->
+                        viewModel.addOrUpdateKeyframe(projectId, clipId, timeMs, prop, value, interp)
+                    },
+                    onRemoveKeyframe = { clipId, kfId ->
+                        viewModel.removeKeyframe(projectId, clipId, kfId)
+                    },
+                    onClearExportHistory = { viewModel.clearExportHistory() }
                 )
             }
         }

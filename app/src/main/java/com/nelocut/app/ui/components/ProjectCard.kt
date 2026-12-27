@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -56,7 +57,8 @@ fun ProjectCard(
     project: VideoProject,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDuplicate: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val thumbnail by produceState<Bitmap?>(initialValue = null, key1 = project.thumbnailPath) {
@@ -204,6 +206,24 @@ fun ProjectCard(
                             )
                         }
                     }
+                }
+            }
+
+            if (onDuplicate != null) {
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDuplicate()
+                    },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Duplică proiect",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
