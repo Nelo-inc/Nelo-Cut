@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +35,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -69,11 +71,12 @@ fun HomeScreen(
     onDeleteProject: (String) -> Unit,
     onDuplicateProject: (String) -> Unit = {},
     onRenameProject: (String, String) -> Unit = { _, _ -> },
-    onDismissRecoverDraft: () -> Unit = {}
+    onDismissRecoverDraft: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var filterMode by remember { mutableStateOf(0) } // 0 = Toate, 1 = Cu unelte
+    var filterMode by remember { mutableStateOf(0) } // 0 = All, 1 = Edited
 
     val videoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -121,7 +124,7 @@ fun HomeScreen(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.padding(end = 16.dp)
+                        modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -140,6 +143,19 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenSettings()
+                        },
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Setup",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -289,7 +305,7 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     ) {
                                         Text(
-                                            text = "Reia",
+                                            text = "Resume",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -362,7 +378,7 @@ private fun EmptyHomeCard(
 
             Text(
                 text = if (isFilteredEmpty) {
-                    "Niciun proiect cu unelte active"
+                    "No projects with active tools"
                 } else {
                     stringResource(R.string.empty_title)
                 },
@@ -412,7 +428,7 @@ private fun EmptyHomeCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Alege din galerie",
+                            text = "Pick from gallery",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )

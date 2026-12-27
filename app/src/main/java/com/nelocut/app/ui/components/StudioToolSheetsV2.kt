@@ -354,13 +354,13 @@ fun TransformContent(
         }
     }
 
-    V2LabeledSlider("Zoom manual", String.format("%.2f×", project.cropZoom), project.cropZoom, 1f..3.0f) { z ->
+    V2LabeledSlider("Manual Zoom", String.format("%.2f×", project.cropZoom), project.cropZoom, 1f..3.0f) { z ->
         onUpdateProject { it.copy(cropZoom = z) }
     }
-    V2LabeledSlider("Pan Orizontal", "${(project.cropPanX * 100).roundToInt()}%", project.cropPanX, -0.5f..0.5f) { x ->
+    V2LabeledSlider("Horizontal Pan", "${(project.cropPanX * 100).roundToInt()}%", project.cropPanX, -0.5f..0.5f) { x ->
         onUpdateProject { it.copy(cropPanX = x) }
     }
-    V2LabeledSlider("Pan Vertical", "${(project.cropPanY * 100).roundToInt()}%", project.cropPanY, -0.5f..0.5f) { y ->
+    V2LabeledSlider("Vertical Pan", "${(project.cropPanY * 100).roundToInt()}%", project.cropPanY, -0.5f..0.5f) { y ->
         onUpdateProject { it.copy(cropPanY = y) }
     }
 
@@ -738,7 +738,7 @@ fun SubtitlesContent(
     V2SheetHeader(
         icon = Icons.Rounded.ClosedCaption,
         title = "Subtitles (.SRT / .VTT)",
-        subtitle = "Import/export .srt & .vtt, editor rapid de linii"
+        subtitle = "Import/export .srt & .vtt, fast line editor"
     )
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -797,7 +797,7 @@ fun SubtitlesContent(
 
     if (project.subtitles.isNotEmpty()) {
         V2InfoCard {
-            Text("Linii (${project.subtitles.size})", style = MaterialTheme.typography.labelLarge)
+            Text("Lines (${project.subtitles.size})", style = MaterialTheme.typography.labelLarge)
             project.subtitles.take(12).forEach { cue ->
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -1231,7 +1231,7 @@ fun LutEffectsContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.FilterVintage,
-        title = "LUT & Efecte Vizuale",
+        title = "LUT & Visual Effects",
         subtitle = "Local .cube LUTs, visual effects & Split Before/After"
     )
 
@@ -1242,12 +1242,12 @@ fun LutEffectsContent(
     }
 
     if (c.lutPath != null) {
-        V2LabeledSlider("Intensitate LUT", "${(c.lutIntensity * 100).roundToInt()}%", c.lutIntensity, 0f..1f) { v ->
+        V2LabeledSlider("LUT Intensity", "${(c.lutIntensity * 100).roundToInt()}%", c.lutIntensity, 0f..1f) { v ->
             onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(lutIntensity = v)) }
         }
     }
 
-    Text("Efecte vizuale", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Visual effects", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         VisualEffectType.entries.forEach { fx ->
             FilterChip(
@@ -1260,7 +1260,7 @@ fun LutEffectsContent(
     }
 
     if (c.visualEffect != VisualEffectType.NONE) {
-        V2LabeledSlider("Intensitate efect", "${(c.effectIntensity * 100).roundToInt()}%", c.effectIntensity, 0f..1f) { v ->
+        V2LabeledSlider("Effect intensity", "${(c.effectIntensity * 100).roundToInt()}%", c.effectIntensity, 0f..1f) { v ->
             onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(effectIntensity = v)) }
         }
     }
@@ -1379,7 +1379,7 @@ fun MediaInfoContent(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Istoric exporturi (${exportHistory.size})", style = MaterialTheme.typography.labelLarge)
+                    Text("Export history (${exportHistory.size})", style = MaterialTheme.typography.labelLarge)
                 }
                 TextButton(onClick = onClearHistory) { Text("Clear") }
             }

@@ -697,7 +697,7 @@ class ProjectRepository(context: Context) {
         private const val KEY_PROJECTS = "projects_json_v2"
         private const val KEY_EXPORT_HISTORY = "export_history_v2"
         private const val KEY_ACTIVE_DRAFT = "active_draft_id_v2"
-        private const val KEY_ONBOARDING_DONE = "onboarding_completed_v3"
+        private const val KEY_ONBOARDING_DONE = "onboarding_v3_done"
         private const val KEY_PREFERRED_RATIO = "preferred_aspect_ratio_v3"
     }
 }

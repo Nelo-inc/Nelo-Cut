@@ -350,7 +350,7 @@ object ExportEngine {
 
         // Dynamic Auto-Reframe horizontal subject pan (16:9 -> 9:16 using ML Kit face keyframes)
         val targetRatio = project.reframeRatio.ratio
-        if (targetRatio != null && project.faceTrackFrames.isNotEmpty() && project.reframeTracking != "Centru") {
+        if (targetRatio != null && project.faceTrackFrames.isNotEmpty() && project.reframeTracking != "Center") {
             val sourceAspect = sourceW.toFloat() / sourceH.toFloat().coerceAtLeast(1f)
             if (sourceAspect > targetRatio) {
                 val maxShiftFraction = ((1f - (targetRatio / sourceAspect)) * 0.5f).coerceIn(0f, 0.45f)
@@ -607,8 +607,8 @@ object ExportEngine {
                 rectF.set(l, t, r, b)
 
                 when (blurStyle) {
-                    "Pixelated", "Pixelat" -> drawPixelatedMask(rectF, alpha)
-                    "Discreet", "Discret" -> {
+                    "Pixelated" -> drawPixelatedMask(rectF, alpha)
+                    "Discreet" -> {
                         fillPaint.color = Color.argb((alpha * 0.72f).toInt(), 28, 32, 38)
                         canvas.drawOval(rectF, fillPaint)
                     }

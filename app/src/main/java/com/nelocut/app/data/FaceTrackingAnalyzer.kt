@@ -163,9 +163,9 @@ object FaceTrackingAnalyzer {
     fun computeFocusXAt(
         frames: List<FaceTrackFrame>,
         timeMs: Long,
-        trackingMode: String = "Subiect"
+        trackingMode: String = "Subject"
     ): Float {
-        if (trackingMode == "Centru" || frames.isEmpty()) return 0.5f
+        if (trackingMode == "Center" || frames.isEmpty()) return 0.5f
 
         val faces = interpolateFacesAt(frames, timeMs)
         if (faces.isNotEmpty()) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -213,9 +214,9 @@ fun TimelineEditorPanel(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // ---- Top Control Row: Timecode + Undo/Redo/Marker/Zoom + CleanCut Badge ----
             Row(
@@ -334,22 +335,29 @@ fun TimelineEditorPanel(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 6.dp)
             ) {
                 val halfViewportDp = (maxWidth - 44.dp) / 2
                 val safeHalfViewport = if (halfViewportDp > 0.dp) halfViewportDp else 120.dp
+                val verticalScrollState = rememberScrollState()
 
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    // Left pinned track labels column
-                    Column(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
                         modifier = Modifier
-                            .width(44.dp)
-                            .padding(start = 6.dp, top = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .fillMaxWidth()
+                            .verticalScroll(verticalScrollState)
                     ) {
+                        // Left pinned track labels column
+                        Column(
+                            modifier = Modifier
+                                .width(44.dp)
+                                .padding(start = 6.dp, top = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                         TrackBadgeIcon(Icons.Rounded.Videocam, "Video", height = 46.dp, active = true)
                         TrackBadgeIcon(Icons.Rounded.PictureInPictureAlt, "PiP", height = 28.dp, active = overlays.isNotEmpty())
                         TrackBadgeIcon(Icons.Rounded.MusicNote, "Audio", height = 30.dp, active = audioTracks.isNotEmpty())
@@ -710,8 +718,15 @@ fun TimelineEditorPanel(
 
                             Spacer(modifier = Modifier.width(safeHalfViewport))
                         }
+                    }
+                    }
 
-                        // Fixed Centered Playhead Line
+                    // Fixed Centered Playhead Line (pinned over visible track viewport)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 44.dp)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)

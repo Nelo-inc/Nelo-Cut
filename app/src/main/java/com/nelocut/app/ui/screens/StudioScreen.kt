@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -610,7 +611,7 @@ fun StudioScreen(
 
     val currentFaces = remember(project.faceTrackFrames, currentPositionMs, project.autoBlurEnabled) {
         if (project.autoBlurEnabled && project.faceTrackFrames.isNotEmpty() &&
-            project.blurMode != "Manual zones" && project.blurMode != "Zone manuale"
+            project.blurMode != "Manual zones"
         ) {
             FaceTrackingAnalyzer.interpolateFacesAt(project.faceTrackFrames, currentPositionMs)
         } else emptyList()
@@ -661,23 +662,113 @@ fun StudioScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             )
+        },
+        bottomBar = {
+            // Persistent Bottom: Horizontal Scrollable Google Material You Studio Tool Dock
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val dockItems = listOf(
+                        Triple(StudioTool.SPLIT, Icons.Rounded.CallSplit, project.clips.size > 1),
+                        Triple(StudioTool.DELETE, Icons.Rounded.Delete, false),
+                        Triple(StudioTool.OVERLAY, Icons.Rounded.PictureInPictureAlt, project.overlays.isNotEmpty() || activeTool == StudioTool.OVERLAY),
+                        Triple(StudioTool.SPEED, Icons.Rounded.Speed, project.playbackSpeed != 1f || activeTool == StudioTool.SPEED),
+                        Triple(StudioTool.AUDIO, Icons.Rounded.MusicNote, project.audioTracks.isNotEmpty()),
+                        Triple(StudioTool.TEXT, Icons.Rounded.TextFields, project.textOverlays.isNotEmpty()),
+                        Triple(StudioTool.STICKERS, Icons.Rounded.EmojiEmotions, project.stickers.isNotEmpty()),
+                        Triple(StudioTool.CLEAN_CUT, Icons.Rounded.ContentCut, project.cleanCutEnabled || activeTool == StudioTool.CLEAN_CUT),
+                        Triple(StudioTool.AUTO_BLUR, Icons.Rounded.BlurOn, project.autoBlurEnabled || activeTool == StudioTool.AUTO_BLUR),
+                        Triple(StudioTool.AUTO_REFRAME, Icons.Rounded.Crop, project.reframeRatio != ReframeRatio.ORIGINAL || activeTool == StudioTool.AUTO_REFRAME),
+                        Triple(StudioTool.ADJUST, Icons.Rounded.Palette, project.colorAdjustments.hasActiveAdjustments),
+                        Triple(StudioTool.EXPORT_MB, Icons.Rounded.Compress, activeTool == StudioTool.EXPORT_MB),
+                        Triple(StudioTool.TRANSFORM, Icons.Rounded.Transform, project.rotationDeg != 0 || project.flipHorizontal || project.flipVertical),
+                        Triple(StudioTool.FREEZE, Icons.Rounded.AcUnit, activeTool == StudioTool.FREEZE),
+                        Triple(StudioTool.REVERSE, Icons.Rounded.FastRewind, effectiveClips.any { it.isReversed }),
+                        Triple(StudioTool.KEYFRAMES, Icons.Rounded.Diamond, effectiveClips.any { it.keyframes.isNotEmpty() }),
+                        Triple(StudioTool.TRANSITIONS, Icons.Rounded.SwapHoriz, activeTool == StudioTool.TRANSITIONS),
+                        Triple(StudioTool.SUBTITLES, Icons.Rounded.ClosedCaption, project.subtitles.isNotEmpty()),
+                        Triple(StudioTool.VOICEOVER, Icons.Rounded.Mic, isRecordingVoiceover || activeTool == StudioTool.VOICEOVER),
+                        Triple(StudioTool.AUDIO_CLEAN, Icons.Rounded.NoiseAware, project.audioMastering.voiceBoost),
+                        Triple(StudioTool.LUT_EFFECTS, Icons.Rounded.FilterVintage, project.colorAdjustments.lutPath != null),
+                        Triple(StudioTool.MASK, Icons.Rounded.Layers, project.maskSettings.enabled),
+                        Triple(StudioTool.INFO, Icons.Rounded.Info, activeTool == StudioTool.INFO)
+                    )
+
+                    dockItems.forEach { (tool, icon, highlighted) ->
+                        StudioToolButton(
+                            icon = icon,
+                            label = tool.label,
+                            isHighlighted = highlighted,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                when (tool) {
+                                    StudioTool.EXPORT_MB -> {
+                                        onResetExportStatus()
+                                        activeTool = tool
+                                    }
+                                    StudioTool.SPLIT -> {
+                                        val ok = onSplitAt(currentPositionMs)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (ok) "Clip split at ${formatPreciseTime(currentPositionMs)}."
+                                                else "Move the playhead inside a clip to split it."
+                                            )
+                                        }
+                                    }
+                                    StudioTool.DELETE -> performDeleteSelected()
+                                    StudioTool.REVERSE -> {
+                                        val rev = onToggleReverseClip(project.selectedClipId)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (rev) "Segment marked Reverse."
+                                                else "Reverse disabled for segment."
+                                            )
+                                        }
+                                    }
+                                    else -> activeTool = tool
+                                }
+                            },
+                            modifier = Modifier.width(74.dp)
+                        )
+                    }
+                }
+            }
         }
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .navigationBarsPadding()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top: Rounded Media3 ExoPlayer Preview Container
-            Surface(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
+            val minPlayerHeight = maxHeight * 0.4f
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Top: Rounded Media3 ExoPlayer Preview Container (min 40% height)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .heightIn(min = minPlayerHeight),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -721,7 +812,7 @@ fun StudioScreen(
                             val containerHeightPx = with(density) { maxHeight.toPx() }
                             val panTranslationX = if (
                                 previewRatio != null && sourceAspect > previewRatio &&
-                                project.reframeTracking != "Center" && project.reframeTracking != "Centru" &&
+                                project.reframeTracking != "Center" &&
                                 project.faceTrackFrames.isNotEmpty()
                             ) {
                                 val zoomWidthPx = containerWidthPx * (sourceAspect / previewRatio)
@@ -773,7 +864,7 @@ fun StudioScreen(
                                         val width = face.width * size.width
                                         val height = face.height * size.height
                                         when (project.blurStyle) {
-                                            "Pixelated", "Pixelat" -> {
+                                            "Pixelated" -> {
                                                 val cols = 5; val rows = 6
                                                 val cw = (width / cols).coerceAtLeast(2f)
                                                 val ch = (height / rows).coerceAtLeast(2f)
@@ -785,7 +876,7 @@ fun StudioScreen(
                                                     )
                                                 }
                                             }
-                                            "Discreet", "Discret" -> drawOval(discreetColor.copy(alpha = alphaFactor * 0.85f), Offset(left, top), Size(width, height))
+                                            "Discreet" -> drawOval(discreetColor.copy(alpha = alphaFactor * 0.85f), Offset(left, top), Size(width, height))
                                             else -> drawRoundRect(frostedColor.copy(alpha = alphaFactor), Offset(left, top), Size(width, height), CornerRadius(width * 0.45f, height * 0.45f))
                                         }
                                     }
@@ -1105,8 +1196,11 @@ fun StudioScreen(
                 }
             }
 
-            // Middle: CapCut-style Multi-Track Visual Timeline
+            // Bottom of central content: CapCut-style Multi-Track Visual Timeline (fixed compact height)
             TimelineEditorPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(230.dp),
                 frames = timelineFrames,
                 durationMs = totalTimelineDuration,
                 currentPositionMs = currentPositionMs,
@@ -1190,86 +1284,6 @@ fun StudioScreen(
                     }
                 }
             )
-
-            // Bottom: Horizontal Scrollable Google Material You Studio Tool Dock
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val dockItems = listOf(
-                        Triple(StudioTool.EXPORT_MB, Icons.Rounded.Compress, activeTool == StudioTool.EXPORT_MB),
-                        Triple(StudioTool.CLEAN_CUT, Icons.Rounded.ContentCut, project.cleanCutEnabled || activeTool == StudioTool.CLEAN_CUT),
-                        Triple(StudioTool.AUTO_BLUR, Icons.Rounded.BlurOn, project.autoBlurEnabled || activeTool == StudioTool.AUTO_BLUR),
-                        Triple(StudioTool.AUTO_REFRAME, Icons.Rounded.Crop, project.reframeRatio != ReframeRatio.ORIGINAL || activeTool == StudioTool.AUTO_REFRAME),
-                        Triple(StudioTool.SPLIT, Icons.Rounded.CallSplit, project.clips.size > 1),
-                        Triple(StudioTool.DELETE, Icons.Rounded.Delete, false),
-                        Triple(StudioTool.OVERLAY, Icons.Rounded.PictureInPictureAlt, project.overlays.isNotEmpty() || activeTool == StudioTool.OVERLAY),
-                        Triple(StudioTool.SPEED, Icons.Rounded.Speed, project.playbackSpeed != 1f || activeTool == StudioTool.SPEED),
-                        Triple(StudioTool.TRANSFORM, Icons.Rounded.Transform, project.rotationDeg != 0 || project.flipHorizontal || project.flipVertical),
-                        Triple(StudioTool.FREEZE, Icons.Rounded.AcUnit, activeTool == StudioTool.FREEZE),
-                        Triple(StudioTool.REVERSE, Icons.Rounded.FastRewind, effectiveClips.any { it.isReversed }),
-                        Triple(StudioTool.KEYFRAMES, Icons.Rounded.Diamond, effectiveClips.any { it.keyframes.isNotEmpty() }),
-                        Triple(StudioTool.TRANSITIONS, Icons.Rounded.SwapHoriz, activeTool == StudioTool.TRANSITIONS),
-                        Triple(StudioTool.TEXT, Icons.Rounded.TextFields, project.textOverlays.isNotEmpty()),
-                        Triple(StudioTool.SUBTITLES, Icons.Rounded.ClosedCaption, project.subtitles.isNotEmpty()),
-                        Triple(StudioTool.STICKERS, Icons.Rounded.EmojiEmotions, project.stickers.isNotEmpty()),
-                        Triple(StudioTool.AUDIO, Icons.Rounded.MusicNote, project.audioTracks.isNotEmpty()),
-                        Triple(StudioTool.VOICEOVER, Icons.Rounded.Mic, isRecordingVoiceover || activeTool == StudioTool.VOICEOVER),
-                        Triple(StudioTool.AUDIO_CLEAN, Icons.Rounded.NoiseAware, project.audioMastering.voiceBoost),
-                        Triple(StudioTool.ADJUST, Icons.Rounded.Palette, project.colorAdjustments.hasActiveAdjustments),
-                        Triple(StudioTool.LUT_EFFECTS, Icons.Rounded.FilterVintage, project.colorAdjustments.lutPath != null),
-                        Triple(StudioTool.MASK, Icons.Rounded.Layers, project.maskSettings.enabled),
-                        Triple(StudioTool.INFO, Icons.Rounded.Info, activeTool == StudioTool.INFO)
-                    )
-
-                    dockItems.forEach { (tool, icon, highlighted) ->
-                        StudioToolButton(
-                            icon = icon,
-                            label = tool.label,
-                            isHighlighted = highlighted,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                when (tool) {
-                                    StudioTool.EXPORT_MB -> {
-                                        onResetExportStatus()
-                                        activeTool = tool
-                                    }
-                                    StudioTool.SPLIT -> {
-                                        val ok = onSplitAt(currentPositionMs)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                if (ok) "Clip split at ${formatPreciseTime(currentPositionMs)}."
-                                                else "Move the playhead inside a clip to split it."
-                                            )
-                                        }
-                                    }
-                                    StudioTool.DELETE -> performDeleteSelected()
-                                    StudioTool.REVERSE -> {
-                                        val rev = onToggleReverseClip(project.selectedClipId)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                if (rev) "Segment marked Reverse."
-                                                else "Reverse disabled for segment."
-                                            )
-                                        }
-                                    }
-                                    else -> activeTool = tool
-                                }
-                            },
-                            modifier = Modifier.width(74.dp)
-                        )
-                    }
-                }
             }
         }
     }

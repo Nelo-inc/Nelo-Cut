@@ -60,7 +60,7 @@ fun NeloCutNavHost(
                 onComplete = { ratio ->
                     viewModel.completeOnboarding(ratio)
                     navController.navigate(Routes.HOME) {
-                        popUpTo(Routes.ONBOARDING) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 }
             )
@@ -90,6 +90,9 @@ fun NeloCutNavHost(
                 },
                 onDismissRecoverDraft = {
                     viewModel.dismissRecoverableDraft()
+                },
+                onOpenSettings = {
+                    navController.navigate(Routes.ONBOARDING)
                 }
             )
         }

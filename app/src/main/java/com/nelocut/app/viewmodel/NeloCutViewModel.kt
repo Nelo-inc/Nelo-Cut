@@ -568,7 +568,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(
                         silenceSegments = detection.silenceSegments,
                         keepSegments = if (it.cleanCutEnabled) detection.keepSegments else it.keepSegments,
-                        markers = (it.markers.filterNot { m -> m.note.startsWith("Pause ") || m.note.startsWith("Pauză ") } + autoMarkers)
+                        markers = (it.markers.filterNot { m -> m.note.startsWith("Pause ") } + autoMarkers)
                             .sortedBy { m -> m.timeMs }
                     )
                 }

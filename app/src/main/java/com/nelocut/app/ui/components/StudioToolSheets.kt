@@ -200,9 +200,9 @@ fun StudioToolBottomSheet(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onActionFeedback(
                             if (project.autoBlurEnabled) {
-                                "Auto-Blur activat live (${project.blurMode} · ${project.blurStyle} · ${(project.blurIntensity * 100).roundToInt()}%)"
+                                "Auto-Blur enabled live (${project.blurMode} · ${project.blurStyle} · ${(project.blurIntensity * 100).roundToInt()}%)"
                             } else {
-                                "Auto-Blur dezactivat"
+                                "Auto-Blur disabled"
                             }
                         )
                         onDismiss()
@@ -520,7 +520,7 @@ private fun ExportMbContent(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Video optim: ${estimate.videoBitrateKbps} kbps",
+                    text = "Target video: ${estimate.videoBitrateKbps} kbps",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -531,7 +531,7 @@ private fun ExportMbContent(
                 )
             }
             Text(
-                text = "Estimat final: ~${String.format("%.1f", estimate.estimatedFinalMb)} MB pentru ${formatPreciseTime(project.trimmedDurationMs)}",
+                text = "Estimated final: ~${String.format("%.1f", estimate.estimatedFinalMb)} MB for ${formatPreciseTime(project.trimmedDurationMs)}",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -540,12 +540,12 @@ private fun ExportMbContent(
 
     // Anti-Bloat one-tap preset buttons
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Preset-uri Anti-Bloat", style = MaterialTheme.typography.labelLarge)
+        Text("Anti-Bloat Presets", style = MaterialTheme.typography.labelLarge)
 
         PresetActionRow(
             icon = Icons.Rounded.Speed,
             title = "WhatsApp Status",
-            subtitle = "720p · 30 fps · H.264 · optimizat ≤ 16 MB",
+            subtitle = "720p · 30 fps · H.264 · optimized ≤ 16 MB",
             selected = project.exportPreset == ExportPreset.WHATSAPP_STATUS,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1043,7 +1043,7 @@ private fun CleanCutContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (pauseCount > 0) {
-                        "$pauseCount pauze detectate"
+                        "$pauseCount pauses detected"
                     } else {
                         audioAnalysisMessage ?: "Tap Analyze audio to detect silent pauses"
                     },
@@ -1148,7 +1148,7 @@ private fun CleanCutContent(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Taie pauzele")
+            Text("Cut pauses")
         }
     }
 }
@@ -1173,7 +1173,7 @@ private fun AutoBlurContent(
     SheetHeader(
         icon = Icons.Rounded.BlurOn,
         title = "Auto-Blur",
-        subtitle = "ML Kit Face Detection · offline & privat"
+        subtitle = "ML Kit Face Detection · offline & private"
     )
 
     // Detect faces CTA
@@ -1239,7 +1239,7 @@ private fun AutoBlurContent(
         }
     }
 
-    if (project.blurMode != "Faces" && project.blurMode != "Fețe") {
+    if (project.blurMode != "Faces") {
         FilledTonalButton(
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1308,7 +1308,7 @@ private fun AutoBlurContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Intensitate efect", style = MaterialTheme.typography.labelLarge)
+            Text("Effect intensity", style = MaterialTheme.typography.labelLarge)
             Text(
                 text = "${(project.blurIntensity * 100).roundToInt()}%",
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -1325,7 +1325,7 @@ private fun AutoBlurContent(
     }
 
     ChipSection(
-        label = "Stil estompare",
+        label = "Blur style",
         options = listOf("Gaussian", "Pixelated", "Discreet"),
         selected = project.blurStyle,
         onSelect = { style ->
@@ -1371,7 +1371,7 @@ private fun AutoReframeContent(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Raport aspect", style = MaterialTheme.typography.labelLarge)
+        Text("Aspect ratio", style = MaterialTheme.typography.labelLarge)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1407,7 +1407,7 @@ private fun AutoReframeContent(
 
     ChipSection(
         label = "Subject tracking mode",
-        options = listOf("Centru", "Subiect", "Dinamic"),
+        options = listOf("Center", "Subject", "Dynamic"),
         selected = project.reframeTracking,
         onSelect = { value ->
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

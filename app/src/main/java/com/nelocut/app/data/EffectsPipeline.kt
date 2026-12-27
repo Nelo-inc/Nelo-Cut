@@ -530,7 +530,7 @@ object EffectsPipeline {
         private fun drawBlurLayer(timeMs: Long) {
             val alpha = (180 + (project.blurIntensity * 75f)).toInt().coerceIn(180, 255)
             // ML Kit tracked faces
-            if (project.faceTrackFrames.isNotEmpty() && project.blurMode != "Manual zones" && project.blurMode != "Zone manuale") {
+            if (project.faceTrackFrames.isNotEmpty() && project.blurMode != "Manual zones") {
                 val faces = FaceTrackingAnalyzer.interpolateFacesAt(project.faceTrackFrames, timeMs)
                 faces.forEach { face ->
                     rectF.set(
@@ -559,7 +559,7 @@ object EffectsPipeline {
 
         private fun drawSingleBlurRect(bounds: RectF, alpha: Int) {
             when (project.blurStyle) {
-                "Pixelated", "Pixelat" -> {
+                "Pixelated" -> {
                     val cols = 6
                     val rows = 7
                     val cw = (bounds.width() / cols).coerceAtLeast(4f)
@@ -583,7 +583,7 @@ object EffectsPipeline {
                         }
                     }
                 }
-                "Discreet", "Discret" -> {
+                "Discreet" -> {
                     paint.color = Color.argb((alpha * 0.78f).toInt(), 28, 32, 38)
                     canvas.drawOval(bounds, paint)
                 }
@@ -724,8 +724,8 @@ object EffectsPipeline {
                 }
                 paint.textSize = textSize
                 paint.textAlign = when (item.align) {
-                    "Left", "Stânga" -> Paint.Align.LEFT
-                    "Right", "Dreapta" -> Paint.Align.RIGHT
+                    "Left" -> Paint.Align.LEFT
+                    "Right" -> Paint.Align.RIGHT
                     else -> Paint.Align.CENTER
                 }
 
