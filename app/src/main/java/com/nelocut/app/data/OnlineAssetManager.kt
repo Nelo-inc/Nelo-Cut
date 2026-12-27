@@ -356,20 +356,20 @@ object OnlineAssetManager {
                 val data = json.optJSONArray("data") ?: return@withContext Result.success(emptyList())
                 val items = buildList {
                     for (i in 0 until data.length()) {
-                        val obj = data.optJSONObject(i) ?: continue
-                        val id = obj.optString("id").ifBlank { continue }
+                        val obj = data.optJSONObject(i) ?: return@forEach
+                        val id = obj.optString("id").ifBlank { return@forEach }
                         val title = obj.optString("title", "GIF").ifBlank { "GIF" }
-                        val images = obj.optJSONObject("images") ?: continue
+                        val images = obj.optJSONObject("images") ?: return@forEach
                         val previewObj = images.optJSONObject("fixed_width_small_still")
                             ?: images.optJSONObject("fixed_width_still")
                             ?: images.optJSONObject("downsized_still")
                             ?: images.optJSONObject("fixed_width_small")
-                            ?: continue
+                            ?: return@forEach
                         val fullObj = images.optJSONObject("fixed_width")
                             ?: images.optJSONObject("downsized")
                             ?: images.optJSONObject("original")
                             ?: previewObj
-                        val previewUrl = previewObj.optString("url").ifBlank { continue }
+                        val previewUrl = previewObj.optString("url").ifBlank { return@forEach }
                         val fullUrl = fullObj.optString("url").ifBlank { previewUrl }
                         val w = previewObj.optString("width", "200").toIntOrNull() ?: 200
                         val h = previewObj.optString("height", "200").toIntOrNull() ?: 200
