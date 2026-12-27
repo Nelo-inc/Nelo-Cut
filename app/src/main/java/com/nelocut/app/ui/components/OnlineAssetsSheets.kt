@@ -1,5 +1,7 @@
 package com.nelocut.app.ui.components
 
+import com.nelocut.app.data.*
+
 
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
@@ -76,11 +78,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nelocut.app.data.GiphyGifItem
-import com.nelocut.app.data.OnlineAssetManager
-import com.nelocut.app.data.OnlineFontItem
-import com.nelocut.app.data.OnlineMusicItem
-import com.nelocut.app.data.OnlineStickerItem
 import com.nelocut.app.model.AudioTrackItem
 import com.nelocut.app.model.AudioTrackKind
 import com.nelocut.app.model.OverlayItem
