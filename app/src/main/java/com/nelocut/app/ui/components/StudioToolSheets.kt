@@ -343,6 +343,7 @@ fun StudioToolBottomSheet(
                 StudioTool.SPLIT, StudioTool.REVERSE -> {
                     onDismiss()
                 }
+                else -> Unit
             }
         }
     }
