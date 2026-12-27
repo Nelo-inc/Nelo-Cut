@@ -1,7 +1,7 @@
 package com.nelocut.app.ui.components
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,38 +30,39 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Diamond
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward5
-import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay5
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +72,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,19 +82,27 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nelocut.app.model.AudioTrackItem
+import com.nelocut.app.model.OverlayItem
+import com.nelocut.app.model.OverlayMediaType
 import com.nelocut.app.model.StickerItem
 import com.nelocut.app.model.SubtitleCue
 import com.nelocut.app.model.TextOverlayItem
 import com.nelocut.app.model.TimeRangeMs
 import com.nelocut.app.model.TimelineClip
 import com.nelocut.app.model.TimelineMarker
+import com.nelocut.app.model.TimelineSelection
 import com.nelocut.app.model.TransitionType
 import com.nelocut.app.model.formatPreciseTime
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun TimelineEditorPanel(
@@ -111,40 +122,87 @@ fun TimelineEditorPanel(
     onResetTrim: () -> Unit,
     onToggleLoop: () -> Unit,
     modifier: Modifier = Modifier,
-    // v2.0 Multi-track & advanced editing props (with safe defaults)
+    // v3.0 Multi-track props
     clips: List<TimelineClip> = emptyList(),
     selectedClipId: String? = null,
     markers: List<TimelineMarker> = emptyList(),
+    overlays: List<OverlayItem> = emptyList(),
     textOverlays: List<TextOverlayItem> = emptyList(),
     subtitles: List<SubtitleCue> = emptyList(),
     stickers: List<StickerItem> = emptyList(),
     audioTracks: List<AudioTrackItem> = emptyList(),
+    selection: TimelineSelection? = null,
     canUndo: Boolean = false,
     canRedo: Boolean = false,
+    onSelectItem: (TimelineSelection?) -> Unit = {},
     onSelectClip: (String) -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onAddMarker: (Long) -> Unit = {},
-    onOpenTransitions: (String) -> Unit = {}
+    onSplitAtPlayhead: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
+    onAppendClipClick: () -> Unit = {},
+    onOpenTransitions: (String) -> Unit = {},
+    onTrimClip: (clipId: String, startDeltaMs: Long, endDeltaMs: Long) -> Unit = { _, _, _ -> },
+    onTrimOverlay: (overlayId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
+    onTrimAudio: (audioId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
+    onTrimText: (textId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> },
+    onTrimSticker: (stickerId: String, newStartMs: Long, newEndMs: Long) -> Unit = { _, _, _ -> }
 ) {
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val safeDuration = durationMs.coerceAtLeast(1000L)
-    val minTrimWindowMs = (safeDuration * 0.08f).toLong().coerceAtLeast(500L).coerceAtMost(safeDuration)
-    val clampedStart = trimStartMs.coerceIn(0L, (safeDuration - minTrimWindowMs).coerceAtLeast(0L))
-    val clampedEnd = trimEndMs.coerceIn(clampedStart + minTrimWindowMs, safeDuration)
     val clampedPos = currentPositionMs.coerceIn(0L, safeDuration)
     val removedSilenceMs = silenceSegments.sumOf { it.durationMs }
 
-    val latestStart by rememberUpdatedState(clampedStart)
-    val latestEnd by rememberUpdatedState(clampedEnd)
-    val latestDuration by rememberUpdatedState(safeDuration)
-
-    var showMultiTrack by remember { mutableStateOf(false) }
-    var snapToGrid by remember { mutableStateOf(true) }
     var timelineZoom by remember { mutableFloatStateOf(1f) }
+    val scrollState = rememberScrollState()
+    var isUserScrubbing by remember { mutableStateOf(false) }
 
-    val snapMs: (Long) -> Long = { rawMs ->
-        if (snapToGrid) ((rawMs / 100L) * 100L).coerceIn(0L, safeDuration) else rawMs.coerceIn(0L, safeDuration)
+    val latestDuration by rememberUpdatedState(safeDuration)
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestOnTrimClip by rememberUpdatedState(onTrimClip)
+    val latestOnTrimOverlay by rememberUpdatedState(onTrimOverlay)
+    val latestOnTrimAudio by rememberUpdatedState(onTrimAudio)
+    val latestOnTrimText by rememberUpdatedState(onTrimText)
+    val latestOnTrimSticker by rememberUpdatedState(onTrimSticker)
+
+    // Keep pixel-per-second proportional to zoom
+    val baseTrackWidthDp = remember(safeDuration, timelineZoom) {
+        val sec = (safeDuration / 1000f).coerceAtLeast(4f)
+        (sec * 36f * timelineZoom).coerceIn(260f, 3600f).dp
+    }
+    val trackWidthPx = with(density) { baseTrackWidthDp.toPx() }.coerceAtLeast(1f)
+    val msPerPx = safeDuration.toFloat() / trackWidthPx
+
+    // Sync scroll offset to playhead during playback
+    LaunchedEffect(clampedPos, isPlaying, trackWidthPx) {
+        if (isPlaying && !isUserScrubbing && scrollState.maxValue > 0) {
+            val fraction = (clampedPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            val targetScroll = (fraction * scrollState.maxValue).roundToInt()
+            scrollState.scrollTo(targetScroll)
+        }
+    }
+
+    // Update seek position when user drags the scrollable ruler/tracks area
+    LaunchedEffect(scrollState.value, scrollState.isScrollInProgress) {
+        if (scrollState.isScrollInProgress && scrollState.maxValue > 0) {
+            isUserScrubbing = true
+            val fraction = (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
+            latestOnSeek((fraction * latestDuration).toLong())
+        } else if (!scrollState.isScrollInProgress && isUserScrubbing) {
+            isUserScrubbing = false
+        }
+    }
+
+    val activeSelection = selection ?: selectedClipId?.let { TimelineSelection.MainClip(it) }
+    val canDeleteCurrent = when (activeSelection) {
+        is TimelineSelection.MainClip -> clips.size > 1
+        is TimelineSelection.Overlay,
+        is TimelineSelection.Audio,
+        is TimelineSelection.Text,
+        is TimelineSelection.Sticker -> true
+        null -> false
     }
 
     Surface(
@@ -156,10 +214,10 @@ fun TimelineEditorPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Timecode, Undo/Redo, Marker, Multi-track toggle & cut summary row
+            // ---- Top Control Row: Timecode + Undo/Redo/Marker/Zoom + CleanCut Badge ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,7 +249,7 @@ fun TimelineEditorPanel(
                             onUndo()
                         },
                         enabled = canUndo,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
                     }
@@ -201,31 +259,36 @@ fun TimelineEditorPanel(
                             onRedo()
                         },
                         enabled = canRedo,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo", modifier = Modifier.size(18.dp))
                     }
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAddMarker(clampedPos)
+                            timelineZoom = (timelineZoom - 0.35f).coerceAtLeast(0.6f)
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
-                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Adaugă marcaj", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
                     }
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showMultiTrack = !showMultiTrack
+                            timelineZoom = (timelineZoom + 0.35f).coerceAtMost(3.0f)
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
-                        Icon(
-                            if (showMultiTrack) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = "Piste multi-track",
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAddMarker(clampedPos)
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Add marker", modifier = Modifier.size(18.dp))
                     }
 
                     if (silenceSegments.isNotEmpty()) {
@@ -250,7 +313,7 @@ fun TimelineEditorPanel(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    modifier = Modifier.size(10.dp)
+                                    modifier = Modifier.size(11.dp)
                                 )
                                 Text(
                                     text = "−${String.format("%.1f", removedSilenceMs / 1000f)}s",
@@ -264,444 +327,529 @@ fun TimelineEditorPanel(
                             }
                         }
                     }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        val effectiveLen = if (cleanCutEnabled && removedSilenceMs > 0L) {
-                            (clampedEnd - clampedStart - removedSilenceMs).coerceAtLeast(0L)
-                        } else {
-                            (clampedEnd - clampedStart).coerceAtLeast(0L)
-                        }
-                        Text(
-                            text = formatPreciseTime(effectiveLen),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
                 }
             }
 
-            // Main interactive filmstrip timeline with trim handles, silence zones, clip cuts, markers & keyframes
+            // ---- CapCut-style Multi-Track Area with Fixed Centered Playhead ----
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(vertical = 8.dp)
             ) {
-                val density = LocalDensity.current
-                val handleWidthDp = 18.dp
-                val handleWidthPx = with(density) { handleWidthDp.toPx() }
-                val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-                val usableWidthPx = (totalWidthPx - handleWidthPx * 2f).coerceAtLeast(1f)
+                val halfViewportDp = (maxWidth - 44.dp) / 2
+                val safeHalfViewport = if (halfViewportDp > 0.dp) halfViewportDp else 120.dp
 
-                val startFraction = clampedStart.toFloat() / safeDuration.toFloat()
-                val endFraction = clampedEnd.toFloat() / safeDuration.toFloat()
-                val playFraction = clampedPos.toFloat() / safeDuration.toFloat()
-
-                val startX = startFraction * usableWidthPx
-                val endX = handleWidthPx + endFraction * usableWidthPx
-                val playheadX = handleWidthPx + playFraction * usableWidthPx
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = handleWidthDp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .pointerInput(safeDuration, usableWidthPx) {
-                            detectTapGestures { offset ->
-                                val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                val targetMs = snapMs((frac * latestDuration).toLong())
-                                    .coerceIn(latestStart, latestEnd)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSeek(targetMs)
-                            }
-                        }
-                        .pointerInput(safeDuration, usableWidthPx) {
-                            detectHorizontalDragGestures { change, _ ->
-                                change.consume()
-                                val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                val targetMs = snapMs((frac * latestDuration).toLong())
-                                    .coerceIn(latestStart, latestEnd)
-                                onSeek(targetMs)
-                            }
-                        }
-                ) {
-                    if (frames.isNotEmpty()) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            frames.forEach { bitmap ->
-                                Image(
-                                    bitmap = bitmap.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            repeat(18) { idx ->
-                                val barFraction = when (idx % 5) {
-                                    0 -> 0.45f; 1 -> 0.85f; 2 -> 0.62f; 3 -> 0.92f; else -> 0.50f
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(barFraction)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
-                                )
-                            }
-                        }
-                    }
-
-                    // Silence zones (Clean Cut)
-                    silenceSegments.forEach { silence ->
-                        val sFrac = (silence.startMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                        val eFrac = (silence.endMs.toFloat() / safeDuration.toFloat()).coerceIn(sFrac, 1f)
-                        val segOffsetPx = sFrac * usableWidthPx
-                        val segWidthPx = ((eFrac - sFrac) * usableWidthPx).coerceAtLeast(with(density) { 3.dp.toPx() })
-
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset(segOffsetPx.roundToInt(), 0) }
-                                .width(with(density) { segWidthPx.toDp() })
-                                .fillMaxHeight()
-                                .background(
-                                    if (cleanCutEnabled) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                                    else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-                                )
-                                .border(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.75f))
-                        )
-                    }
-
-                    // v2.0 Clip split divider lines + Reverse/Freeze badges
-                    if (clips.size > 1) {
-                        clips.forEach { clip ->
-                            val cStartFrac = (clip.startMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                            val xPx = cStartFrac * usableWidthPx
-                            Box(
-                                modifier = Modifier
-                                    .offset { IntOffset(xPx.roundToInt(), 0) }
-                                    .width(2.dp)
-                                    .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            if (clip.isFreezeFrame || clip.isReversed) {
-                                Box(
-                                    modifier = Modifier
-                                        .offset { IntOffset((xPx + 6f).roundToInt(), 4) }
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f))
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (clip.isFreezeFrame) Icons.Rounded.AcUnit else Icons.Rounded.FastRewind,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.size(10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // v2.0 Keyframe diamonds
-                    clips.forEach { clip ->
-                        clip.keyframes.forEach { kf ->
-                            val kFrac = (kf.timeMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                            Box(
-                                modifier = Modifier
-                                    .offset { IntOffset((kFrac * usableWidthPx).roundToInt() - 6, 4) }
-                                    .size(9.dp)
-                                    .rotate(45f)
-                                    .background(MaterialTheme.colorScheme.tertiary)
-                                    .border(1.dp, MaterialTheme.colorScheme.onTertiary)
-                            )
-                        }
-                    }
-
-                    // v2.0 Timeline markers
-                    markers.forEach { marker ->
-                        val mFrac = (marker.timeMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset((mFrac * usableWidthPx).roundToInt() - 2, 0) }
-                                .width(3.dp)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
-                                .background(MaterialTheme.colorScheme.secondary)
-                        )
-                    }
-
-                    // Dimmed untrimmed overlays
-                    if (startFraction > 0.001f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(with(density) { (startFraction * usableWidthPx).toDp() })
-                                .align(Alignment.CenterStart)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.68f))
-                        )
-                    }
-                    if (endFraction < 0.999f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(with(density) { ((1f - endFraction) * usableWidthPx).toDp() })
-                                .align(Alignment.CenterEnd)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.68f))
-                        )
-                    }
-                }
-
-                // Active trim outline frame
-                val activeWidthDp = with(density) {
-                    ((endFraction - startFraction) * usableWidthPx + handleWidthPx * 2f).toDp()
-                }
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(startX.roundToInt(), 0) }
-                        .width(activeWidthDp)
-                        .fillMaxHeight()
-                        .border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                )
-
-                // Left trim handle
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(startX.roundToInt(), 0) }
-                        .width(handleWidthDp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .pointerInput(safeDuration, usableWidthPx) {
-                            detectHorizontalDragGestures(onDragStart = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }) { change, dragAmount ->
-                                change.consume()
-                                val deltaMs = (dragAmount / usableWidthPx * latestDuration).toLong()
-                                val newStart = snapMs(latestStart + deltaMs)
-                                    .coerceIn(0L, (latestEnd - minTrimWindowMs).coerceAtLeast(0L))
-                                onTrimChanged(newStart, latestEnd)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Început decupaj", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                }
-
-                // Right trim handle
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(endX.roundToInt(), 0) }
-                        .width(handleWidthDp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .pointerInput(safeDuration, usableWidthPx) {
-                            detectHorizontalDragGestures(onDragStart = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }) { change, dragAmount ->
-                                change.consume()
-                                val deltaMs = (dragAmount / usableWidthPx * latestDuration).toLong()
-                                val newEnd = snapMs(latestEnd + deltaMs)
-                                    .coerceIn(latestStart + minTrimWindowMs, latestDuration)
-                                onTrimChanged(latestStart, newEnd)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Sfârșit decupaj", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                }
-
-                // Playhead needle
-                Column(
-                    modifier = Modifier
-                        .offset { IntOffset((playheadX - with(density) { 5.dp.toPx() }).roundToInt(), -4) }
-                        .width(10.dp)
-                        .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
-                    Box(modifier = Modifier.width(3.dp).weight(1f).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
-                }
-            }
-
-            // Collapsible v2.0 Multi-Track Lanes (Video segments, Overlay/Stickers, Text/Subtitles, Audio)
-            AnimatedVisibility(visible = showMultiTrack) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Snap-to-grid + Zoom controls
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    // Left pinned track labels column
+                    Column(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .padding(start = 6.dp, top = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        FilterChip(
-                            selected = snapToGrid,
-                            onClick = { snapToGrid = !snapToGrid },
-                            leadingIcon = { Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                            label = { Text("Snap", style = MaterialTheme.typography.labelSmall) },
-                            shape = CircleShape
-                        )
-                        Text("Zoom ${String.format("%.1f×", timelineZoom)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Slider(
-                            value = timelineZoom,
-                            onValueChange = { timelineZoom = it },
-                            valueRange = 1f..3f,
-                            modifier = Modifier.weight(1f)
-                        )
+                        TrackBadgeIcon(Icons.Rounded.Videocam, "Video", height = 46.dp, active = true)
+                        TrackBadgeIcon(Icons.Rounded.PictureInPictureAlt, "PiP", height = 28.dp, active = overlays.isNotEmpty())
+                        TrackBadgeIcon(Icons.Rounded.MusicNote, "Audio", height = 30.dp, active = audioTracks.isNotEmpty())
+                        TrackBadgeIcon(Icons.Rounded.TextFields, "Text", height = 26.dp, active = textOverlays.isNotEmpty() || stickers.isNotEmpty())
                     }
 
-                    // Video clips track
-                    MultiTrackRow(icon = Icons.Rounded.Videocam, label = "Video") {
+                    // Scrollable multi-track lanes synchronized together
+                    Box(modifier = Modifier.weight(1f)) {
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(scrollState)
                         ) {
-                            clips.forEachIndexed { idx, clip ->
-                                val isSel = clip.id == selectedClipId
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier.clickable { onSelectClip(clip.id) }
+                            Spacer(modifier = Modifier.width(safeHalfViewport))
+
+                            Column(
+                                modifier = Modifier.width(baseTrackWidthDp + 52.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                // Time Ruler + Markers
+                                TimeRulerRow(
+                                    durationMs = safeDuration,
+                                    widthDp = baseTrackWidthDp,
+                                    markers = markers,
+                                    onTapTime = { ms -> onSeek(ms) }
+                                )
+
+                                // 1. MAIN VIDEO TRACK (with thumbnails, trim handles & + append button)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = when {
-                                            clip.isFreezeFrame -> "❄ ${clip.freezeDurationMs / 1000}s"
-                                            clip.isReversed -> "◀ #${idx + 1}"
-                                            else -> "#${idx + 1} (${formatPreciseTime(clip.durationMs)})"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                if (idx < clips.lastIndex) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (clip.transitionAfter != TransitionType.CUT) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.clickable { onOpenTransitions(clip.id) }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(baseTrackWidthDp)
+                                            .height(46.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .pointerInput(safeDuration, trackWidthPx) {
+                                                detectTapGestures { offset ->
+                                                    val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                                                    onSeek((frac * latestDuration).toLong())
+                                                }
+                                            }
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.SwapHoriz,
-                                            contentDescription = "Tranziție",
-                                            modifier = Modifier.padding(4.dp).size(12.dp),
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                        // Background filmstrip thumbnails
+                                        if (frames.isNotEmpty()) {
+                                            Row(modifier = Modifier.fillMaxSize()) {
+                                                frames.forEach { bmp ->
+                                                    Image(
+                                                        bitmap = bmp.asImageBitmap(),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxHeight()
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Silence segments overlay (Clean Cut)
+                                        if (silenceSegments.isNotEmpty()) {
+                                            silenceSegments.forEach { seg ->
+                                                val startFrac = (seg.startMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                                                val widthFrac = (seg.durationMs.toFloat() / safeDuration.toFloat()).coerceIn(0.005f, 1f - startFrac)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .offset { IntOffset((startFrac * trackWidthPx).roundToInt(), 0) }
+                                                        .width(with(density) { (widthFrac * trackWidthPx).toDp() })
+                                                        .fillMaxHeight()
+                                                        .background(
+                                                            if (cleanCutEnabled) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                                            else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.32f)
+                                                        )
+                                                )
+                                            }
+                                        }
+
+                                        // Real Split clip segments overlay
+                                        clips.forEach { clip ->
+                                            val startFrac = (clip.startMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                                            val durFrac = (clip.durationMs.toFloat() / safeDuration.toFloat()).coerceIn(0.02f, 1f - startFrac)
+                                            val isSelected = activeSelection is TimelineSelection.MainClip && activeSelection.id == clip.id
+                                            val segWidthDp = with(density) { (durFrac * trackWidthPx).toDp() }.coerceAtLeast(24.dp)
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset { IntOffset((startFrac * trackWidthPx).roundToInt(), 0) }
+                                                    .width(segWidthDp)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        when {
+                                                            clip.isFreezeFrame -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                                                            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                            else -> Color.Transparent
+                                                        }
+                                                    )
+                                                    .border(
+                                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    )
+                                                    .clickable {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectClip(clip.id)
+                                                        onSelectItem(TimelineSelection.MainClip(clip.id))
+                                                    }
+                                            ) {
+                                                // Clip badges (Freeze / Reverse / Speed / Transition)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (clip.isFreezeFrame) {
+                                                        Icon(Icons.Rounded.AcUnit, contentDescription = "Freeze", tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(11.dp))
+                                                    }
+                                                    if (clip.isReversed) {
+                                                        Icon(Icons.Rounded.FastRewind, contentDescription = "Reverse", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
+                                                    }
+                                                    if (abs(clip.speed - 1f) > 0.05f) {
+                                                        Text(
+                                                            text = "${String.format("%.1f", clip.speed)}×",
+                                                            fontSize = 9.sp,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f))
+                                                                .padding(horizontal = 4.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Transition icon at end of clip
+                                                if (clips.size > 1 && clip.id != clips.lastOrNull()?.id) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.CenterEnd)
+                                                            .padding(end = if (isSelected) 16.dp else 2.dp)
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (clip.transitionAfter != TransitionType.CUT) MaterialTheme.colorScheme.primary
+                                                                else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.9f)
+                                                            )
+                                                            .clickable { onOpenTransitions(clip.id) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.SwapHoriz,
+                                                            contentDescription = "Transitions",
+                                                            tint = if (clip.transitionAfter != TransitionType.CUT) MaterialTheme.colorScheme.onPrimary
+                                                            else MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Trim handles when selected
+                                                if (isSelected && !clip.isFreezeFrame) {
+                                                    TrackTrimHandle(
+                                                        isLeft = true,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        iconColor = MaterialTheme.colorScheme.onPrimary,
+                                                        modifier = Modifier.align(Alignment.CenterStart),
+                                                        onDragPx = { dx ->
+                                                            val deltaMs = (dx * msPerPx).toLong()
+                                                            if (abs(deltaMs) >= 10L) {
+                                                                latestOnTrimClip(clip.id, deltaMs, 0L)
+                                                            }
+                                                        }
+                                                    )
+                                                    TrackTrimHandle(
+                                                        isLeft = false,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        iconColor = MaterialTheme.colorScheme.onPrimary,
+                                                        modifier = Modifier.align(Alignment.CenterEnd),
+                                                        onDragPx = { dx ->
+                                                            val deltaMs = (dx * msPerPx).toLong()
+                                                            if (abs(deltaMs) >= 10L) {
+                                                                latestOnTrimClip(clip.id, 0L, deltaMs)
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // + Button at end of Main Video Track to append extra video clips
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onAppendClipClick()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        modifier = Modifier.size(width = 38.dp, height = 46.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "Add clip", modifier = Modifier.size(20.dp))
+                                    }
+                                }
+
+                                // 2. OVERLAY / PiP TRACK
+                                Box(
+                                    modifier = Modifier
+                                        .width(baseTrackWidthDp)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                ) {
+                                    if (overlays.isEmpty()) {
+                                        Text(
+                                            text = "Overlay / PiP",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .padding(start = 8.dp)
+                                        )
+                                    }
+                                    overlays.forEach { ov ->
+                                        val isSelected = activeSelection is TimelineSelection.Overlay && activeSelection.id == ov.id
+                                        DraggableTimelineItemBar(
+                                            startMs = ov.startMs,
+                                            endMs = ov.endMs,
+                                            safeDuration = safeDuration,
+                                            trackWidthPx = trackWidthPx,
+                                            msPerPx = msPerPx,
+                                            height = 28.dp,
+                                            label = ov.title,
+                                            icon = if (ov.type == OverlayMediaType.VIDEO) Icons.Rounded.Videocam else Icons.Rounded.Image,
+                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            isSelected = isSelected,
+                                            onSelect = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectItem(TimelineSelection.Overlay(ov.id))
+                                            },
+                                            onTrim = { newStart, newEnd ->
+                                                latestOnTrimOverlay(ov.id, newStart, newEnd)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // 3. AUDIO TRACK (with visual waveform)
+                                Box(
+                                    modifier = Modifier
+                                        .width(baseTrackWidthDp)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                ) {
+                                    if (audioTracks.isEmpty()) {
+                                        Text(
+                                            text = "Audio & Voiceover",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .padding(start = 8.dp)
+                                        )
+                                    }
+                                    audioTracks.forEach { track ->
+                                        val isSelected = activeSelection is TimelineSelection.Audio && activeSelection.id == track.id
+                                        DraggableAudioWaveformBar(
+                                            track = track,
+                                            safeDuration = safeDuration,
+                                            trackWidthPx = trackWidthPx,
+                                            msPerPx = msPerPx,
+                                            isSelected = isSelected,
+                                            onSelect = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectItem(TimelineSelection.Audio(track.id))
+                                            },
+                                            onTrim = { newStart, newEnd ->
+                                                latestOnTrimAudio(track.id, newStart, newEnd)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // 4. TEXT & STICKERS TRACK
+                                Box(
+                                    modifier = Modifier
+                                        .width(baseTrackWidthDp)
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                ) {
+                                    if (textOverlays.isEmpty() && stickers.isEmpty()) {
+                                        Text(
+                                            text = "Text & Stickers",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .padding(start = 8.dp)
+                                        )
+                                    }
+                                    textOverlays.forEach { txt ->
+                                        val isSelected = activeSelection is TimelineSelection.Text && activeSelection.id == txt.id
+                                        DraggableTimelineItemBar(
+                                            startMs = txt.startMs,
+                                            endMs = txt.endMs,
+                                            safeDuration = safeDuration,
+                                            trackWidthPx = trackWidthPx,
+                                            msPerPx = msPerPx,
+                                            height = 26.dp,
+                                            label = txt.text.ifBlank { "Text" },
+                                            icon = Icons.Rounded.TextFields,
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            isSelected = isSelected,
+                                            onSelect = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectItem(TimelineSelection.Text(txt.id))
+                                            },
+                                            onTrim = { newStart, newEnd ->
+                                                latestOnTrimText(txt.id, newStart, newEnd)
+                                            }
+                                        )
+                                    }
+                                    stickers.forEach { st ->
+                                        val isSelected = activeSelection is TimelineSelection.Sticker && activeSelection.id == st.id
+                                        DraggableTimelineItemBar(
+                                            startMs = st.startMs,
+                                            endMs = st.endMs,
+                                            safeDuration = safeDuration,
+                                            trackWidthPx = trackWidthPx,
+                                            msPerPx = msPerPx,
+                                            height = 26.dp,
+                                            label = if (st.isWatermark) "Logo" else st.symbol,
+                                            icon = Icons.Rounded.EmojiEmotions,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            isSelected = isSelected,
+                                            onSelect = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectItem(TimelineSelection.Sticker(st.id))
+                                            },
+                                            onTrim = { newStart, newEnd ->
+                                                latestOnTrimSticker(st.id, newStart, newEnd)
+                                            }
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    MultiTrackRow(
-                        icon = Icons.Rounded.Layers,
-                        label = "Overlay",
-                        summary = if (stickers.isEmpty()) "0 stickere/logo" else "${stickers.size} active"
-                    )
-                    MultiTrackRow(
-                        icon = Icons.Rounded.TextFields,
-                        label = "Text",
-                        summary = "${textOverlays.size} texte · ${subtitles.size} subtitrări"
-                    )
-                    MultiTrackRow(
-                        icon = Icons.Rounded.MusicNote,
-                        label = "Audio",
-                        summary = if (audioTracks.isEmpty()) "Doar sunet original" else "${audioTracks.size} piste extra"
-                    )
+                            Spacer(modifier = Modifier.width(safeHalfViewport))
+                        }
+
+                        // Fixed Centered Playhead Line
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxHeight()
+                                .width(2.5.dp)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset(y = (-2).dp)
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 }
             }
 
-            // Preserved Transport controls pill bar (Loop, -5s, Play/Pause, +5s, Reset)
+            // ---- Bottom Transport + Quick Split/Delete Action Bar ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledTonalIconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleLoop()
-                    },
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = if (loopTrim) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (loopTrim) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Repeat, contentDescription = "Buclă decupaj", modifier = Modifier.size(20.dp))
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleLoop()
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Repeat,
+                            contentDescription = "Loop",
+                            tint = if (loopTrim) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSplitAtPlayhead()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.CallSplit, contentDescription = "Split", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Text("Split", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Play/Pause cluster
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FilledTonalIconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipBy(-5_000L)
+                            onSkipBy(-5000L)
                         },
                         shape = CircleShape,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Replay5, contentDescription = "Înapoi 5 secunde")
+                        Icon(Icons.Rounded.Replay5, contentDescription = "Back 5s", modifier = Modifier.size(18.dp))
                     }
 
                     FilledIconButton(
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTogglePlay()
                         },
                         shape = CircleShape,
-                        modifier = Modifier.size(56.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pauză" else "Redare",
-                            modifier = Modifier.size(30.dp)
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
                     FilledTonalIconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipBy(5_000L)
+                            onSkipBy(5000L)
                         },
                         shape = CircleShape,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Forward5, contentDescription = "Înainte 5 secunde")
+                        Icon(Icons.Rounded.Forward5, contentDescription = "Forward 5s", modifier = Modifier.size(18.dp))
                     }
                 }
 
-                FilledTonalIconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onResetTrim()
-                    },
+                // Delete selected item
+                Surface(
                     shape = CircleShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    color = if (canDeleteCurrent) MaterialTheme.colorScheme.errorContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = canDeleteCurrent) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDeleteSelected()
+                        }
                 ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = "Resetează decupajul", modifier = Modifier.size(20.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = "Delete",
+                            modifier = Modifier.size(15.dp),
+                            tint = if (canDeleteCurrent) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                        Text(
+                            "Delete",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (canDeleteCurrent) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                    }
                 }
             }
         }
@@ -709,29 +857,298 @@ fun TimelineEditorPanel(
 }
 
 @Composable
-private fun MultiTrackRow(
+private fun TrackBadgeIcon(
     icon: ImageVector,
     label: String,
-    summary: String? = null,
-    content: (@Composable () -> Unit)? = null
+    height: Dp,
+    active: Boolean
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+        modifier = Modifier
+            .width(34.dp)
+            .height(height)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeRulerRow(
+    durationMs: Long,
+    widthDp: Dp,
+    markers: List<TimelineMarker>,
+    onTapTime: (Long) -> Unit
+) {
+    val density = LocalDensity.current
+    val widthPx = with(density) { widthDp.toPx() }.coerceAtLeast(1f)
+    val totalSeconds = (durationMs / 1000L).coerceAtLeast(1L)
+    val stepSec = when {
+        totalSeconds <= 15 -> 1L
+        totalSeconds <= 45 -> 5L
+        else -> 10L
+    }
+
+    Box(
+        modifier = Modifier
+            .width(widthDp)
+            .height(16.dp)
+            .pointerInput(durationMs, widthPx) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                    onTapTime((frac * durationMs).toLong())
+                }
+            }
+    ) {
+        var s = 0L
+        while (s <= totalSeconds) {
+            val frac = (s * 1000f / durationMs.toFloat()).coerceIn(0f, 1f)
+            Text(
+                text = "${s}s",
+                fontSize = 9.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.offset { IntOffset((frac * widthPx).roundToInt(), 0) }
+            )
+            s += stepSec
+        }
+
+        // Markers diamond indicators
+        markers.forEach { m ->
+            val frac = (m.timeMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((frac * widthPx).roundToInt() - 3, 10) }
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DraggableTimelineItemBar(
+    startMs: Long,
+    endMs: Long,
+    safeDuration: Long,
+    trackWidthPx: Float,
+    msPerPx: Float,
+    height: Dp,
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onTrim: (newStartMs: Long, newEndMs: Long) -> Unit
+) {
+    val density = LocalDensity.current
+    val clampedStart = startMs.coerceIn(0L, safeDuration)
+    val clampedEnd = endMs.coerceIn(clampedStart + 300L, safeDuration)
+    val startFrac = clampedStart.toFloat() / safeDuration.toFloat()
+    val durFrac = ((clampedEnd - clampedStart).toFloat() / safeDuration.toFloat()).coerceIn(0.03f, 1f - startFrac)
+    val barWidthDp = with(density) { (durFrac * trackWidthPx).toDp() }.coerceAtLeast(36.dp)
+
+    val latestStart by rememberUpdatedState(clampedStart)
+    val latestEnd by rememberUpdatedState(clampedEnd)
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((startFrac * trackWidthPx).roundToInt(), 0) }
+            .width(barWidthDp)
+            .height(height)
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable { onSelect() }
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isSelected) 16.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(48.dp))
-            if (content != null) {
-                Box(modifier = Modifier.weight(1f)) { content() }
-            } else if (summary != null) {
-                Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isSelected) {
+            TrackTrimHandle(
+                isLeft = true,
+                color = MaterialTheme.colorScheme.primary,
+                iconColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.CenterStart),
+                onDragPx = { dx ->
+                    val deltaMs = (dx * msPerPx).toLong()
+                    val nextStart = (latestStart + deltaMs).coerceIn(0L, (latestEnd - 400L).coerceAtLeast(0L))
+                    if (nextStart != latestStart) onTrim(nextStart, latestEnd)
+                }
+            )
+            TrackTrimHandle(
+                isLeft = false,
+                color = MaterialTheme.colorScheme.primary,
+                iconColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                onDragPx = { dx ->
+                    val deltaMs = (dx * msPerPx).toLong()
+                    val nextEnd = (latestEnd + deltaMs).coerceIn((latestStart + 400L).coerceAtMost(safeDuration), safeDuration)
+                    if (nextEnd != latestEnd) onTrim(latestStart, nextEnd)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DraggableAudioWaveformBar(
+    track: AudioTrackItem,
+    safeDuration: Long,
+    trackWidthPx: Float,
+    msPerPx: Float,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onTrim: (newStartMs: Long, newEndMs: Long) -> Unit
+) {
+    val density = LocalDensity.current
+    val clampedStart = track.startMs.coerceIn(0L, safeDuration)
+    val clampedEnd = track.endMs.coerceIn(clampedStart + 300L, safeDuration)
+    val startFrac = clampedStart.toFloat() / safeDuration.toFloat()
+    val durFrac = ((clampedEnd - clampedStart).toFloat() / safeDuration.toFloat()).coerceIn(0.03f, 1f - startFrac)
+    val barWidthDp = with(density) { (durFrac * trackWidthPx).toDp() }.coerceAtLeast(40.dp)
+
+    val latestStart by rememberUpdatedState(clampedStart)
+    val latestEnd by rememberUpdatedState(clampedEnd)
+    val waveColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (track.isMuted) 0.3f else 0.78f)
+    val seed = remember(track.id) { track.id.hashCode() }
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((startFrac * trackWidthPx).roundToInt(), 0) }
+            .width(barWidthDp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (track.isMuted) 0.45f else 0.85f))
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable { onSelect() }
+    ) {
+        // Visual Waveform Canvas
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isSelected) 16.dp else 6.dp, vertical = 4.dp)
+        ) {
+            val step = 5.dp.toPx()
+            val count = (size.width / step).toInt().coerceAtLeast(1)
+            val midY = size.height / 2f
+            for (i in 0 until count) {
+                val x = i * step + step * 0.5f
+                val amp = (0.25f + 0.7f * abs(sin((i + seed) * 0.65f))).coerceIn(0.18f, 0.95f)
+                val halfH = midY * amp * track.volume.coerceIn(0.2f, 1f)
+                drawLine(
+                    color = waveColor,
+                    start = Offset(x, midY - halfH),
+                    end = Offset(x, midY + halfH),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
         }
+
+        // Track title pill overlay
+        Text(
+            text = track.title,
+            fontSize = 9.sp,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = if (isSelected) 18.dp else 6.dp, top = 1.dp)
+        )
+
+        if (isSelected) {
+            TrackTrimHandle(
+                isLeft = true,
+                color = MaterialTheme.colorScheme.primary,
+                iconColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.CenterStart),
+                onDragPx = { dx ->
+                    val deltaMs = (dx * msPerPx).toLong()
+                    val nextStart = (latestStart + deltaMs).coerceIn(0L, (latestEnd - 400L).coerceAtLeast(0L))
+                    if (nextStart != latestStart) onTrim(nextStart, latestEnd)
+                }
+            )
+            TrackTrimHandle(
+                isLeft = false,
+                color = MaterialTheme.colorScheme.primary,
+                iconColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                onDragPx = { dx ->
+                    val deltaMs = (dx * msPerPx).toLong()
+                    val nextEnd = (latestEnd + deltaMs).coerceIn((latestStart + 400L).coerceAtMost(safeDuration), safeDuration)
+                    if (nextEnd != latestEnd) onTrim(latestStart, nextEnd)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackTrimHandle(
+    isLeft: Boolean,
+    color: Color,
+    iconColor: Color,
+    modifier: Modifier = Modifier,
+    onDragPx: (Float) -> Unit
+) {
+    val latestOnDrag by rememberUpdatedState(onDragPx)
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(14.dp)
+            .clip(
+                if (isLeft) RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
+                else RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
+            )
+            .background(color)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, dragAmount ->
+                    change.consume()
+                    latestOnDrag(dragAmount)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isLeft) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
+            contentDescription = if (isLeft) "Trim start" else "Trim end",
+            tint = iconColor,
+            modifier = Modifier.size(12.dp)
+        )
     }
 }

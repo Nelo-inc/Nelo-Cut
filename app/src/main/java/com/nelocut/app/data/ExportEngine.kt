@@ -116,7 +116,7 @@ object ExportEngine {
                 MimeTypes.VIDEO_H264
             }
 
-            onProgress(0.02f, "Pregătire codare offline…")
+            onProgress(0.02f, "Preparing video export…")
 
             // Run Media3 Transformer on Main Looper as required by Media3 API contract
             runTransformerOnMain(
@@ -128,24 +128,24 @@ object ExportEngine {
                 audioBitrateBps = bitrateEstimate.audioBitrateKbps * 1000,
                 onTransformProgress = { fraction ->
                     val scaled = if (project.exportStripMetadata) fraction * 0.85f else fraction * 0.94f
-                    onProgress(scaled.coerceIn(0.02f, 0.94f), "Randare video offline…")
+                    onProgress(scaled.coerceIn(0.02f, 0.94f), "Rendering video…")
                 }
             )
 
             val finalFile = if (project.exportStripMetadata) {
-                onProgress(0.88f, "Ștergere metadate EXIF / GPS / Dispozitiv…")
+                onProgress(0.88f, "Stripping EXIF / GPS / device metadata…")
                 val stripped = stripMp4Metadata(rawOutputFile, cleanOutputFile)
                 if (stripped) cleanOutputFile else rawOutputFile
             } else {
                 rawOutputFile
             }
 
-            onProgress(0.95f, "Salvare în galeria telefonului…")
+            onProgress(0.95f, "Saving to gallery…")
             val displayName = "${safeTitle}_nelocut_${System.currentTimeMillis()}.mp4"
             val savedUri = saveToGallery(context, finalFile, displayName)
             val finalSize = finalFile.length().coerceAtLeast(0L)
 
-            onProgress(1f, "Finalizat")
+            onProgress(1f, "Complete")
             return ExportStatus.Success(
                 savedUri = savedUri,
                 finalSizeBytes = finalSize,
@@ -175,6 +175,7 @@ object ExportEngine {
 
         if (project.clips.isNotEmpty() && !project.cleanCutEnabled) {
             project.clips.forEach { clip ->
+                val clipUri = Uri.parse(clip.sourceUri ?: project.videoUri)
                 if (clip.isFreezeFrame) {
                     val freezeAt = clip.freezeAtSourceMs.coerceAtLeast(0L)
                     val freezeClipConfig = MediaItem.ClippingConfiguration.Builder()
@@ -182,7 +183,7 @@ object ExportEngine {
                         .setEndPositionMs((freezeAt + 250L).coerceAtMost(project.durationMs.coerceAtLeast(freezeAt + 250L)))
                         .build()
                     val freezeMediaItem = MediaItem.Builder()
-                        .setUri(sourceUri)
+                        .setUri(clipUri)
                         .setClippingConfiguration(freezeClipConfig)
                         .build()
                     sequenceBuilder.addItem(
@@ -199,7 +200,7 @@ object ExportEngine {
                         .setEndPositionMs(clipEnd)
                         .build()
                     val mediaItem = MediaItem.Builder()
-                        .setUri(sourceUri)
+                        .setUri(clipUri)
                         .setClippingConfiguration(clippingConfig)
                         .build()
                     val clipVideoFx = buildList {
@@ -606,8 +607,8 @@ object ExportEngine {
                 rectF.set(l, t, r, b)
 
                 when (blurStyle) {
-                    "Pixelat" -> drawPixelatedMask(rectF, alpha)
-                    "Discret" -> {
+                    "Pixelated", "Pixelat" -> drawPixelatedMask(rectF, alpha)
+                    "Discreet", "Discret" -> {
                         fillPaint.color = Color.argb((alpha * 0.72f).toInt(), 28, 32, 38)
                         canvas.drawOval(rectF, fillPaint)
                     }

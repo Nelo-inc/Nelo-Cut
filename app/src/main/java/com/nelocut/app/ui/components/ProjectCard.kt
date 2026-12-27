@@ -221,7 +221,7 @@ fun ProjectCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Duplică proiect",
+                        contentDescription = "Duplicate project",
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -238,7 +238,7 @@ fun ProjectCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Șterge proiect",
+                    contentDescription = "Delete project",
                     modifier = Modifier.size(20.dp)
                 )
             }

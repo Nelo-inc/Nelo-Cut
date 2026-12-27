@@ -6,11 +6,11 @@ import kotlin.math.PI
 import kotlin.math.cos
 
 enum class SpeedRampPreset(val label: String, val description: String) {
-    NONE("Constant", "Viteză uniformă pe tot segmentul"),
-    HERO("Hero", "Slow-motion dramatic la mijloc"),
-    BULLET("Bullet", "Intrare rapidă, focus lent, ieșire rapidă"),
-    MONTAGE("Montage", "Accelerații ritmice pentru vlog"),
-    JUMP_CUT("Jump Cut", "Salturi dinamice 1x → 2.5x → 1x");
+    NONE("Constant", "Uniform speed across the segment"),
+    HERO("Hero", "Dramatic slow-motion in the middle"),
+    BULLET("Bullet", "Fast entry, slow focus, fast exit"),
+    MONTAGE("Montage", "Rhythmic accelerations for vlogs"),
+    JUMP_CUT("Jump Cut", "Dynamic jumps 1× → 2.5× → 1×");
 
     /**
      * Evaluates instantaneous playback speed at normalized clip progress [t] in 0f..1f.
@@ -45,30 +45,30 @@ enum class TransitionType(val label: String) {
     CUT("Cut"),
     CROSSFADE("Crossfade"),
     DIP_COLOR("Dip Color"),
-    SLIDE_LEFT("Slide Stânga"),
-    SLIDE_RIGHT("Slide Dreapta"),
+    SLIDE_LEFT("Slide Left"),
+    SLIDE_RIGHT("Slide Right"),
     WIPE("Wipe"),
     ZOOM("Zoom")
 }
 
 enum class KeyframeProperty(val label: String, val unit: String, val min: Float, val max: Float, val default: Float) {
-    POSITION_X("Poziție X", "%", -100f, 100f, 0f),
-    POSITION_Y("Poziție Y", "%", -100f, 100f, 0f),
-    SCALE("Scală", "×", 0.5f, 3.0f, 1.0f),
-    ROTATION("Rotație", "°", -180f, 180f, 0f),
-    OPACITY("Opacitate", "%", 0f, 100f, 100f),
-    VOLUME("Volum", "%", 0f, 200f, 100f),
-    EXPOSURE("Expunere", "", -1f, 1f, 0f)
+    POSITION_X("Position X", "%", -100f, 100f, 0f),
+    POSITION_Y("Position Y", "%", -100f, 100f, 0f),
+    SCALE("Scale", "×", 0.5f, 3.0f, 1.0f),
+    ROTATION("Rotation", "°", -180f, 180f, 0f),
+    OPACITY("Opacity", "%", 0f, 100f, 100f),
+    VOLUME("Volume", "%", 0f, 200f, 100f),
+    EXPOSURE("Exposure", "", -1f, 1f, 0f)
 }
 
 enum class KeyframeInterpolation(val label: String) {
-    LINEAR("Liniar"),
+    LINEAR("Linear"),
     SMOOTH("Smooth"),
     EASE_IN_OUT("Ease In-Out")
 }
 
 enum class ClipAnimationPreset(val label: String) {
-    NONE("Niciuna"),
+    NONE("None"),
     SLIDE("Slide"),
     POP("Pop"),
     FADE("Fade"),
@@ -78,36 +78,41 @@ enum class ClipAnimationPreset(val label: String) {
 }
 
 enum class TextStyleType(val label: String) {
-    TONAL_PILL("Pastilă"),
-    OUTLINE("Contur"),
-    SHADOW("Umbră"),
-    SIMPLE("Simplu")
+    TONAL_PILL("Pill"),
+    OUTLINE("Outline"),
+    SHADOW("Shadow"),
+    SIMPLE("Simple")
 }
 
 enum class StickerKind(val label: String) {
-    SHAPE_BADGE("Formă / Badge"),
+    SHAPE_BADGE("Shape / Badge"),
     EMOJI("Emoji"),
-    IMAGE_LOGO("Logo / Imagine")
+    IMAGE_LOGO("Logo / Image")
+}
+
+enum class OverlayMediaType(val label: String) {
+    IMAGE("Image"),
+    VIDEO("Video")
 }
 
 enum class AudioTrackKind(val label: String) {
-    MUSIC("Muzică"),
+    MUSIC("Music"),
     VOICEOVER("Voiceover"),
     SFX("SFX")
 }
 
 enum class NoiseReductionPreset(val label: String, val gateThresholdDb: Float) {
-    OFF("Oprit", -90f),
-    LIGHT("Ușor", -48f),
-    MEDIUM("Mediu", -38f),
-    STRONG("Puternic", -30f)
+    OFF("Off", -90f),
+    LIGHT("Light", -48f),
+    MEDIUM("Medium", -38f),
+    STRONG("Strong", -30f)
 }
 
 enum class EqPreset(val label: String, val bass: Float, val vocal: Float, val treble: Float) {
-    FLAT("Neutru", 0f, 0f, 0f),
-    VOICE_CLARITY("Claritate Voce", -2f, 4f, 2f),
+    FLAT("Flat", 0f, 0f, 0f),
+    VOICE_CLARITY("Voice Clarity", -2f, 4f, 2f),
     BASS_BOOST("Bass Boost", 5f, 0f, 1f),
-    WARM("Cald", 3f, 2f, -1f),
+    WARM("Warm", 3f, 2f, -1f),
     PODCAST("Podcast", -1f, 5f, 3f)
 }
 
@@ -124,25 +129,36 @@ enum class ColorFilterPreset(
     NATURAL("Natural"),
     CINEMA("Cinema", brightness = -0.04f, contrast = 0.22f, saturation = -0.10f, temperature = 0.14f, vignette = 0.28f),
     VIVID("Vivid", brightness = 0.05f, contrast = 0.16f, saturation = 0.38f, temperature = 0.04f),
-    BLACK_WHITE("Alb-Negru", brightness = 0.02f, contrast = 0.24f, saturation = -1.0f),
+    BLACK_WHITE("B&W", brightness = 0.02f, contrast = 0.24f, saturation = -1.0f),
     RETRO("Retro", brightness = 0.04f, contrast = -0.05f, saturation = -0.22f, temperature = 0.26f, tint = 0.08f, vignette = 0.32f, fade = 0.22f),
     NOIR("Noir", brightness = -0.08f, contrast = 0.45f, saturation = -1.0f, vignette = 0.55f)
 }
 
 enum class VisualEffectType(val label: String) {
-    NONE("Niciunul"),
+    NONE("None"),
     VHS_CRT("VHS / CRT"),
-    CHROMATIC_ABERRATION("Aberație Cromatică"),
+    CHROMATIC_ABERRATION("Chromatic Aberration"),
     FILM_GRAIN("Film Grain"),
     MOTION_BLUR("Motion Blur"),
     GLITCH("Glitch")
 }
 
 enum class MaskShape(val label: String) {
-    NONE("Fără"),
-    RECTANGLE("Dreptunghi"),
-    CIRCLE("Cerc"),
-    FEATHER_OVAL("Oval Feather")
+    NONE("None"),
+    RECTANGLE("Rectangle"),
+    CIRCLE("Circle"),
+    FEATHER_OVAL("Feather Oval")
+}
+
+/**
+ * Identifies which element on any track is currently selected in the CapCut-style multi-track timeline.
+ */
+sealed class TimelineSelection {
+    data class MainClip(val id: String) : TimelineSelection()
+    data class Overlay(val id: String) : TimelineSelection()
+    data class Audio(val id: String) : TimelineSelection()
+    data class Text(val id: String) : TimelineSelection()
+    data class Sticker(val id: String) : TimelineSelection()
 }
 
 @Immutable
@@ -161,6 +177,7 @@ data class TimelineClip(
     val endMs: Long,
     val sourceStartMs: Long = startMs,
     val sourceEndMs: Long = endMs,
+    val sourceUri: String? = null,
     val speed: Float = 1.0f,
     val speedRampPreset: SpeedRampPreset = SpeedRampPreset.NONE,
     val isReversed: Boolean = false,
@@ -175,6 +192,7 @@ data class TimelineClip(
     val keyframes: List<Keyframe> = emptyList()
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+    val sourceDurationMs: Long get() = (sourceEndMs - sourceStartMs).coerceAtLeast(0L)
 }
 
 @Immutable
@@ -183,6 +201,24 @@ data class TimelineMarker(
     val timeMs: Long,
     val note: String
 )
+
+@Immutable
+data class OverlayItem(
+    val id: String = UUID.randomUUID().toString(),
+    val type: OverlayMediaType = OverlayMediaType.IMAGE,
+    val title: String = "Overlay",
+    val uriString: String,
+    val startMs: Long = 0L,
+    val endMs: Long = 5000L,
+    val x: Float = 0.5f,
+    val y: Float = 0.35f,
+    val scale: Float = 0.45f,
+    val opacity: Float = 1.0f,
+    val rotationDeg: Float = 0f,
+    val cornerRadiusDp: Float = 16f
+) {
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+}
 
 @Immutable
 data class TextOverlayItem(
@@ -196,8 +232,9 @@ data class TextOverlayItem(
     val rotationDeg: Float = 0f,
     val style: TextStyleType = TextStyleType.TONAL_PILL,
     val fontFamily: String = "Sans",
+    val fontPath: String? = null,
     val colorHex: Long = 0xFFE2E4EC,
-    val align: String = "Centru",
+    val align: String = "Center",
     val animation: ClipAnimationPreset = ClipAnimationPreset.FADE
 )
 
@@ -294,7 +331,7 @@ data class MaskSettings(
 @Immutable
 data class ManualBlurRegion(
     val id: String = UUID.randomUUID().toString(),
-    val label: String = "Zonă 1",
+    val label: String = "Zone 1",
     val startMs: Long = 0L,
     val endMs: Long = 60_000L,
     val left: Float = 0.3f,
@@ -320,9 +357,9 @@ data class ExportHistoryEntry(
 @Immutable
 data class TrackVisibility(
     val videoExpanded: Boolean = true,
-    val overlayExpanded: Boolean = false,
-    val textExpanded: Boolean = false,
-    val audioExpanded: Boolean = false
+    val overlayExpanded: Boolean = true,
+    val textExpanded: Boolean = true,
+    val audioExpanded: Boolean = true
 )
 
 object KeyframeEvaluator {

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 100% offline: intentionally NO INTERNET permission, NO ads, NO analytics. -->
-    <!-- System Photo Picker (PickVisualMedia) handles video selection without broad read permissions. -->
+    <!-- Local-first video editor with optional online asset downloads (fonts, royalty-free music, stickers). -->
+    <!-- System Photo Picker (PickVisualMedia) handles media selection without broad read permissions. -->
     <!-- Legacy write permission strictly scoped to Android 8-9 for saving exported MP4s to Movies/NeloCut. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />

@@ -3,6 +3,9 @@ package com.nelocut.app.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -15,9 +18,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.FastRewind
@@ -60,6 +66,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NoiseAware
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -97,10 +104,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -134,16 +143,24 @@ import com.nelocut.app.model.ExportHistoryEntry
 import com.nelocut.app.model.KeyframeInterpolation
 import com.nelocut.app.model.KeyframeProperty
 import com.nelocut.app.model.MaskShape
+import com.nelocut.app.model.OverlayItem
+import com.nelocut.app.model.OverlayMediaType
 import com.nelocut.app.model.ReframeRatio
 import com.nelocut.app.model.StickerItem
 import com.nelocut.app.model.StickerKind
 import com.nelocut.app.model.StudioTool
 import com.nelocut.app.model.TextStyleType
+import com.nelocut.app.model.TimelineClip
+import com.nelocut.app.model.TimelineSelection
 import com.nelocut.app.model.VideoProject
+import com.nelocut.app.model.formatPreciseTime
 import com.nelocut.app.ui.components.StudioToolBottomSheet
 import com.nelocut.app.ui.components.TimelineEditorPanel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
@@ -169,13 +186,16 @@ fun StudioScreen(
     onApplyJumpCuts: () -> Boolean,
     onResetCleanCut: () -> Unit,
     onAnalyzeFaces: () -> Unit,
-    // v2.0 callbacks with defaults
+    // v3.0 callbacks with safe defaults
     exportHistory: List<ExportHistoryEntry> = emptyList(),
     canUndo: Boolean = false,
     canRedo: Boolean = false,
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onSplitAt: (Long) -> Boolean = { false },
+    onDeleteClip: (String?) -> Boolean = { false },
+    onAppendClip: (Uri, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
+    onTrimClip: (String, Long, Long) -> Unit = { _, _, _ -> },
     onInsertFreezeFrame: (Long, Long) -> Boolean = { _, _ -> false },
     onToggleReverseClip: (String?) -> Boolean = { false },
     onAddMarker: (Long, String) -> Unit = { _, _ -> },
@@ -195,8 +215,18 @@ fun StudioScreen(
     var loopTrim by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf(false) }
     var durationMs by remember(project.id) { mutableLongStateOf(project.durationMs.coerceAtLeast(0L)) }
-    var currentPositionMs by remember(project.id) { mutableLongStateOf(project.trimStartMs) }
+    var currentPositionMs by remember(project.id) { mutableLongStateOf(0L) }
     var timelineFrames by remember(project.id) { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var timelineSelection by remember(project.id) { mutableStateOf<TimelineSelection?>(null) }
+
+    val effectiveClips = project.effectiveClips
+    val totalTimelineDuration = remember(effectiveClips, durationMs, project.durationMs) {
+        if (effectiveClips.isNotEmpty()) {
+            effectiveClips.last().endMs.coerceAtLeast(1000L)
+        } else {
+            maxOf(durationMs, project.durationMs, 1000L)
+        }
+    }
 
     // Voiceover recording state
     val recorder = remember(context) { VoiceoverRecorder(context) }
@@ -222,19 +252,60 @@ fun StudioScreen(
         onDispose { recorder.cancel() }
     }
 
-    // ---- ActivityResult Launchers (100% offline local pickers) ----
+    // ---- ActivityResult Launchers ----
+    val pickOverlayLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri) ?: ""
+            val isVideo = mime.startsWith("video/")
+            val ov = OverlayItem(
+                type = if (isVideo) OverlayMediaType.VIDEO else OverlayMediaType.IMAGE,
+                title = if (isVideo) "Video PiP" else "Image Overlay",
+                uriString = uri.toString(),
+                startMs = currentPositionMs,
+                endMs = (currentPositionMs + 5000L).coerceAtMost(totalTimelineDuration.coerceAtLeast(currentPositionMs + 1000L)),
+                x = 0.5f,
+                y = 0.35f,
+                scale = 0.45f,
+                opacity = 1.0f,
+                cornerRadiusDp = 16f
+            )
+            onUpdateProject { it.copy(overlays = it.overlays + ov) }
+            timelineSelection = TimelineSelection.Overlay(ov.id)
+            scope.launch {
+                snackbarHostState.showSnackbar("${ov.type.label} overlay added. Drag to move, pinch to resize.")
+            }
+        }
+    }
+
+    val appendClipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onAppendClip(uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Clip added to the main timeline."
+                        else "Could not add clip."
+                    )
+                }
+            }
+        }
+    }
+
     val pickMusicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val track = AudioTrackItem(
                 kind = AudioTrackKind.MUSIC,
-                title = uri.lastPathSegment?.substringAfterLast("/") ?: "Muzică",
+                title = uri.lastPathSegment?.substringAfterLast("/") ?: "Music",
                 uriString = uri.toString(),
                 startMs = 0L,
-                endMs = durationMs.coerceAtLeast(5000L),
+                endMs = totalTimelineDuration.coerceAtLeast(5000L),
                 volume = 0.65f
             )
             onUpdateProject { it.copy(audioTracks = it.audioTracks + track) }
-            scope.launch { snackbarHostState.showSnackbar("Muzică adăugată pe timeline.") }
+            scope.launch { snackbarHostState.showSnackbar("Music added to timeline.") }
         }
     }
 
@@ -245,11 +316,11 @@ fun StudioScreen(
                 title = uri.lastPathSegment?.substringAfterLast("/") ?: "SFX",
                 uriString = uri.toString(),
                 startMs = currentPositionMs,
-                endMs = (currentPositionMs + 4000L).coerceAtMost(durationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                endMs = (currentPositionMs + 4000L).coerceAtMost(totalTimelineDuration.coerceAtLeast(currentPositionMs + 1000L)),
                 volume = 0.85f
             )
             onUpdateProject { it.copy(audioTracks = it.audioTracks + track) }
-            scope.launch { snackbarHostState.showSnackbar("SFX adăugat la playhead.") }
+            scope.launch { snackbarHostState.showSnackbar("SFX added at playhead.") }
         }
     }
 
@@ -260,7 +331,7 @@ fun StudioScreen(
                 symbol = "LOGO",
                 imageUri = uri.toString(),
                 startMs = 0L,
-                endMs = durationMs.coerceAtLeast(60_000L),
+                endMs = totalTimelineDuration.coerceAtLeast(60_000L),
                 x = 0.84f,
                 y = 0.14f,
                 scale = 1.0f,
@@ -268,7 +339,7 @@ fun StudioScreen(
                 isWatermark = true
             )
             onUpdateProject { it.copy(stickers = it.stickers + wm) }
-            scope.launch { snackbarHostState.showSnackbar("Watermark / logo încărcat.") }
+            scope.launch { snackbarHostState.showSnackbar("Watermark / logo loaded.") }
         }
     }
 
@@ -280,9 +351,9 @@ fun StudioScreen(
                 val cues = EffectsPipeline.SubtitleCodec.parse(text)
                 if (cues.isNotEmpty()) {
                     onUpdateProject { it.copy(subtitles = cues) }
-                    scope.launch { snackbarHostState.showSnackbar("Importate ${cues.size} subtitrări.") }
+                    scope.launch { snackbarHostState.showSnackbar("Imported ${cues.size} subtitle cues.") }
                 } else {
-                    scope.launch { snackbarHostState.showSnackbar("Fișierul nu conține subtitrări valide.") }
+                    scope.launch { snackbarHostState.showSnackbar("File does not contain valid subtitles.") }
                 }
             }
         }
@@ -294,7 +365,7 @@ fun StudioScreen(
                 val content = EffectsPipeline.SubtitleCodec.toSrt(project.subtitles)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
             }
-            scope.launch { snackbarHostState.showSnackbar("Subtitrările .SRT au fost salvate.") }
+            scope.launch { snackbarHostState.showSnackbar("Subtitles exported as .SRT.") }
         }
     }
 
@@ -304,14 +375,14 @@ fun StudioScreen(
                 val content = EffectsPipeline.SubtitleCodec.toVtt(project.subtitles)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
             }
-            scope.launch { snackbarHostState.showSnackbar("Subtitrările .VTT au fost salvate.") }
+            scope.launch { snackbarHostState.showSnackbar("Subtitles exported as .VTT.") }
         }
     }
 
     val pickLutLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val info = EffectsPipeline.CubeLutParser.inspectUri(context, uri)
-            val label = info?.title ?: (uri.lastPathSegment?.substringAfterLast("/") ?: "LUT Custom")
+            val label = info?.title ?: (uri.lastPathSegment?.substringAfterLast("/") ?: "Custom LUT")
             onUpdateProject {
                 it.copy(
                     colorAdjustments = it.colorAdjustments.copy(
@@ -321,7 +392,7 @@ fun StudioScreen(
                 )
             }
             scope.launch {
-                val msg = if (info != null) "LUT încărcat: ${info.title} (${info.size}³)" else "LUT .cube selectat: $label"
+                val msg = if (info != null) "LUT loaded: ${info.title} (${info.size}³)" else "Selected .cube LUT: $label"
                 snackbarHostState.showSnackbar(msg)
             }
         }
@@ -334,23 +405,67 @@ fun StudioScreen(
             voiceoverDurationMs = 0L
             isRecordingVoiceover = true
         } else {
-            scope.launch { snackbarHostState.showSnackbar("Nu s-a putut porni microfonul.") }
+            scope.launch { snackbarHostState.showSnackbar("Could not start microphone recording.") }
         }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecordingInternal()
-        else scope.launch { snackbarHostState.showSnackbar("Permisiunea microfon este necesară pentru Voiceover.") }
+        else scope.launch { snackbarHostState.showSnackbar("Microphone permission is required for Voiceover.") }
     }
 
-    // ---- ExoPlayer Setup ----
-    val exoPlayer = remember(project.videoUri) {
+    // ---- ExoPlayer Playlist Setup (Reflects Real Split, Delete & Appended Clips Live!) ----
+    val exoPlayer = remember(project.id) {
         ExoPlayer.Builder(context).build().apply {
-            val mediaItem = MediaItem.fromUri(Uri.parse(project.videoUri))
-            setMediaItem(mediaItem)
-            prepare()
             playWhenReady = false
-            seekTo(project.trimStartMs.coerceAtLeast(0L))
+        }
+    }
+
+    val clipsSignature = remember(project.clips, project.videoUri) {
+        project.effectiveClips.joinToString("|") {
+            "${it.id}:${it.sourceUri ?: project.videoUri}:${it.sourceStartMs}-${it.sourceEndMs}:${it.isFreezeFrame}"
+        }
+    }
+
+    LaunchedEffect(exoPlayer, clipsSignature) {
+        val items = project.effectiveClips.map { clip ->
+            val srcUri = Uri.parse(clip.sourceUri ?: project.videoUri)
+            val startPos = clip.sourceStartMs.coerceAtLeast(0L)
+            val endPos = if (clip.isFreezeFrame) {
+                (clip.freezeAtSourceMs + 250L).coerceAtLeast(startPos + 200L)
+            } else {
+                clip.sourceEndMs.coerceAtLeast(startPos + 200L)
+            }
+            MediaItem.Builder()
+                .setMediaId(clip.id)
+                .setUri(srcUri)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(startPos)
+                        .setEndPositionMs(endPos)
+                        .build()
+                )
+                .build()
+        }
+        val wasPlaying = exoPlayer.isPlaying
+        exoPlayer.setMediaItems(items, /* resetPosition = */ true)
+        exoPlayer.prepare()
+        if (wasPlaying) exoPlayer.play()
+    }
+
+    // Helper: seek ExoPlayer across multi-clip playlist using timelineMs
+    val seekToTimelineMs: (Long) -> Unit = { targetMs ->
+        val clamped = targetMs.coerceIn(0L, totalTimelineDuration)
+        currentPositionMs = clamped
+        val clips = project.effectiveClips
+        val idx = clips.indexOfFirst { clamped in it.startMs..it.endMs }.takeIf { it >= 0 }
+            ?: clips.lastIndex.coerceAtLeast(0)
+        val clip = clips.getOrNull(idx)
+        val localOffset = if (clip != null) {
+            (clamped - clip.startMs).coerceIn(0L, clip.durationMs)
+        } else 0L
+        if (idx < exoPlayer.mediaItemCount) {
+            exoPlayer.seekTo(idx, localOffset)
         }
     }
 
@@ -367,7 +482,7 @@ fun StudioScreen(
                 context = context,
                 uriString = project.videoUri,
                 durationMs = durationMs,
-                frameCount = 8
+                frameCount = 10
             )
         }
     }
@@ -376,16 +491,12 @@ fun StudioScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && exoPlayer.duration > 0L) {
+                if (playbackState == Player.STATE_READY && exoPlayer.duration > 0L && project.clips.isEmpty()) {
                     durationMs = exoPlayer.duration
-                    if (project.durationMs <= 0L || project.trimEndMs <= 0L) {
-                        onUpdateProject {
-                            it.copy(
-                                durationMs = exoPlayer.duration,
-                                trimEndMs = if (it.trimEndMs <= 0L) exoPlayer.duration else it.trimEndMs
-                            )
-                        }
-                    }
+                }
+                if (playbackState == Player.STATE_ENDED && loopTrim) {
+                    seekToTimelineMs(0L)
+                    exoPlayer.play()
                 }
             }
             override fun onPlayerError(error: PlaybackException) { playerError = true }
@@ -405,56 +516,86 @@ fun StudioScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(
-        exoPlayer, project.trimStartMs, project.trimEndMs,
-        project.cleanCutEnabled, project.keepSegments, loopTrim
-    ) {
+    // Track playhead timeline position from ExoPlayer playlist index + item position
+    LaunchedEffect(exoPlayer, project.clips, project.cleanCutEnabled, project.keepSegments, loopTrim) {
         while (true) {
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            currentPositionMs = pos
-            val effectiveEnd = if (project.trimEndMs > project.trimStartMs) project.trimEndMs else durationMs
-
             if (exoPlayer.isPlaying) {
+                val clips = project.effectiveClips
+                val itemIdx = exoPlayer.currentMediaItemIndex.coerceIn(0, (clips.size - 1).coerceAtLeast(0))
+                val activeClip = clips.getOrNull(itemIdx)
+                val pos = if (activeClip != null) {
+                    (activeClip.startMs + exoPlayer.currentPosition.coerceAtLeast(0L))
+                        .coerceIn(0L, totalTimelineDuration)
+                } else {
+                    exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+                currentPositionMs = pos
+
                 if (project.cleanCutEnabled && project.keepSegments.isNotEmpty()) {
                     val inKeep = project.keepSegments.any { pos in it.startMs..it.endMs }
                     if (!inKeep) {
                         val nextKeep = project.keepSegments.firstOrNull { it.startMs > pos }
-                        if (nextKeep != null && nextKeep.startMs < effectiveEnd) {
-                            exoPlayer.seekTo(nextKeep.startMs)
-                            currentPositionMs = nextKeep.startMs
+                        if (nextKeep != null) {
+                            seekToTimelineMs(nextKeep.startMs)
                         } else if (loopTrim) {
-                            val restartAt = project.keepSegments.first().startMs.coerceAtLeast(project.trimStartMs)
-                            exoPlayer.seekTo(restartAt)
-                            currentPositionMs = restartAt
+                            seekToTimelineMs(project.keepSegments.first().startMs)
                         } else {
                             exoPlayer.pause()
                         }
                     }
-                } else if (effectiveEnd > 0L && pos >= effectiveEnd) {
-                    if (loopTrim) exoPlayer.seekTo(project.trimStartMs.coerceAtLeast(0L))
-                    else { exoPlayer.pause(); exoPlayer.seekTo(effectiveEnd) }
                 }
             }
             delay(40L)
         }
     }
 
-    val effectiveDuration = durationMs.coerceAtLeast(1000L)
-    val effectiveTrimEnd = if (project.trimEndMs > project.trimStartMs) {
-        project.trimEndMs.coerceAtMost(effectiveDuration)
-    } else effectiveDuration
-
     val togglePlay: () -> Unit = {
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
-            if (exoPlayer.currentPosition >= effectiveTrimEnd - 150L) {
-                val restartAt = if (project.cleanCutEnabled && project.keepSegments.isNotEmpty()) {
-                    project.keepSegments.first().startMs.coerceAtLeast(project.trimStartMs)
-                } else project.trimStartMs.coerceAtLeast(0L)
-                exoPlayer.seekTo(restartAt)
+            if (currentPositionMs >= totalTimelineDuration - 150L) {
+                seekToTimelineMs(0L)
             }
             exoPlayer.play()
+        }
+    }
+
+    val performDeleteSelected: () -> Unit = {
+        val sel = timelineSelection ?: project.selectedClipId?.let { TimelineSelection.MainClip(it) }
+        when (sel) {
+            is TimelineSelection.MainClip -> {
+                val ok = onDeleteClip(sel.id)
+                if (ok) {
+                    timelineSelection = null
+                    seekToTimelineMs(0L)
+                    scope.launch { snackbarHostState.showSnackbar("Clip segment deleted.") }
+                } else {
+                    scope.launch { snackbarHostState.showSnackbar("Split the clip first — at least one segment must remain.") }
+                }
+            }
+            is TimelineSelection.Overlay -> {
+                onUpdateProject { p -> p.copy(overlays = p.overlays.filterNot { it.id == sel.id }) }
+                timelineSelection = null
+                scope.launch { snackbarHostState.showSnackbar("Overlay removed.") }
+            }
+            is TimelineSelection.Audio -> {
+                onUpdateProject { p -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == sel.id }) }
+                timelineSelection = null
+                scope.launch { snackbarHostState.showSnackbar("Audio track removed.") }
+            }
+            is TimelineSelection.Text -> {
+                onUpdateProject { p -> p.copy(textOverlays = p.textOverlays.filterNot { it.id == sel.id }) }
+                timelineSelection = null
+                scope.launch { snackbarHostState.showSnackbar("Text removed.") }
+            }
+            is TimelineSelection.Sticker -> {
+                onUpdateProject { p -> p.copy(stickers = p.stickers.filterNot { it.id == sel.id }) }
+                timelineSelection = null
+                scope.launch { snackbarHostState.showSnackbar("Sticker removed.") }
+            }
+            null -> {
+                scope.launch { snackbarHostState.showSnackbar("Tap an item on the timeline to select and delete it.") }
+            }
         }
     }
 
@@ -468,7 +609,9 @@ fun StudioScreen(
     )
 
     val currentFaces = remember(project.faceTrackFrames, currentPositionMs, project.autoBlurEnabled) {
-        if (project.autoBlurEnabled && project.faceTrackFrames.isNotEmpty() && project.blurMode != "Zone manuale") {
+        if (project.autoBlurEnabled && project.faceTrackFrames.isNotEmpty() &&
+            project.blurMode != "Manual zones" && project.blurMode != "Zone manuale"
+        ) {
             FaceTrackingAnalyzer.interpolateFacesAt(project.faceTrackFrames, currentPositionMs)
         } else emptyList()
     }
@@ -488,7 +631,7 @@ fun StudioScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onBack()
                     }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Înapoi")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
                 title = {
@@ -525,9 +668,9 @@ fun StudioScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Top: Rounded Media3 ExoPlayer Preview Container
             Surface(
@@ -554,14 +697,14 @@ fun StudioScreen(
                             modifier = Modifier.padding(24.dp)
                         ) {
                             Icon(Icons.Rounded.VideocamOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-                            Text("Clipul nu poate fi redat direct", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Permisiunea fișierului a expirat. Reimportă clipul din galerie.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Video cannot be played", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("File permission may have expired. Re-import the clip from your gallery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
                         val previewRatio = project.reframeRatio.ratio
                         val frameModifier = if (previewRatio != null) {
                             Modifier
-                                .padding(12.dp)
+                                .padding(10.dp)
                                 .aspectRatio(previewRatio)
                                 .clip(RoundedCornerShape(22.dp))
                                 .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f), RoundedCornerShape(22.dp))
@@ -578,7 +721,8 @@ fun StudioScreen(
                             val containerHeightPx = with(density) { maxHeight.toPx() }
                             val panTranslationX = if (
                                 previewRatio != null && sourceAspect > previewRatio &&
-                                project.reframeTracking != "Centru" && project.faceTrackFrames.isNotEmpty()
+                                project.reframeTracking != "Center" && project.reframeTracking != "Centru" &&
+                                project.faceTrackFrames.isNotEmpty()
                             ) {
                                 val zoomWidthPx = containerWidthPx * (sourceAspect / previewRatio)
                                 val maxOffset = ((zoomWidthPx - containerWidthPx) / 2f).coerceAtLeast(0f)
@@ -629,7 +773,7 @@ fun StudioScreen(
                                         val width = face.width * size.width
                                         val height = face.height * size.height
                                         when (project.blurStyle) {
-                                            "Pixelat" -> {
+                                            "Pixelated", "Pixelat" -> {
                                                 val cols = 5; val rows = 6
                                                 val cw = (width / cols).coerceAtLeast(2f)
                                                 val ch = (height / rows).coerceAtLeast(2f)
@@ -641,7 +785,7 @@ fun StudioScreen(
                                                     )
                                                 }
                                             }
-                                            "Discret" -> drawOval(discreetColor.copy(alpha = alphaFactor * 0.85f), Offset(left, top), Size(width, height))
+                                            "Discreet", "Discret" -> drawOval(discreetColor.copy(alpha = alphaFactor * 0.85f), Offset(left, top), Size(width, height))
                                             else -> drawRoundRect(frostedColor.copy(alpha = alphaFactor), Offset(left, top), Size(width, height), CornerRadius(width * 0.45f, height * 0.45f))
                                         }
                                     }
@@ -689,8 +833,111 @@ fun StudioScreen(
                                 }
                             }
 
-                            // Live Draggable Text Overlays
+                            // Live Interactive Overlay / PiP Layer (Drag to move + Pinch to zoom!)
+                            project.overlays.filter { currentPositionMs in it.startMs..it.endMs }.forEach { ov ->
+                                var previewBmp by remember(ov.uriString, ov.type) { mutableStateOf<Bitmap?>(null) }
+                                LaunchedEffect(ov.uriString, ov.type, if (ov.type == OverlayMediaType.VIDEO) currentPositionMs / 250L else 0L) {
+                                    previewBmp = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            when (ov.type) {
+                                                OverlayMediaType.IMAGE -> {
+                                                    if (ov.uriString.startsWith("/")) {
+                                                        BitmapFactory.decodeFile(ov.uriString)
+                                                    } else {
+                                                        context.contentResolver.openInputStream(Uri.parse(ov.uriString))?.use {
+                                                            BitmapFactory.decodeStream(it)
+                                                        }
+                                                    }
+                                                }
+                                                OverlayMediaType.VIDEO -> {
+                                                    val retriever = MediaMetadataRetriever()
+                                                    try {
+                                                        retriever.setDataSource(context, Uri.parse(ov.uriString))
+                                                        val localMs = (currentPositionMs - ov.startMs).coerceAtLeast(0L)
+                                                        retriever.getFrameAtTime(localMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                                    } finally {
+                                                        runCatching { retriever.release() }
+                                                    }
+                                                }
+                                            }
+                                        }.getOrNull()
+                                    }
+                                }
+
+                                val isOvSelected = timelineSelection is TimelineSelection.Overlay &&
+                                    (timelineSelection as TimelineSelection.Overlay).id == ov.id
+                                val boxSizeDp = with(density) { (minOf(containerWidthPx, containerHeightPx) * ov.scale.coerceIn(0.18f, 1.2f)).toDp() }
+
+                                Box(
+                                    modifier = Modifier
+                                        .offset {
+                                            IntOffset(
+                                                ((ov.x - 0.5f) * containerWidthPx).roundToInt(),
+                                                ((ov.y - 0.5f) * containerHeightPx).roundToInt()
+                                            )
+                                        }
+                                        .size(boxSizeDp)
+                                        .graphicsLayer {
+                                            alpha = ov.opacity.coerceIn(0.1f, 1f)
+                                            rotationZ = ov.rotationDeg
+                                        }
+                                        .clip(RoundedCornerShape(ov.cornerRadiusDp.dp))
+                                        .then(
+                                            if (isOvSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(ov.cornerRadiusDp.dp))
+                                            else Modifier
+                                        )
+                                        .clickable { timelineSelection = TimelineSelection.Overlay(ov.id) }
+                                        .pointerInput(ov.id, containerWidthPx, containerHeightPx) {
+                                            detectTransformGestures { _, pan, zoom, rotation ->
+                                                onUpdateProject { p ->
+                                                    p.copy(
+                                                        overlays = p.overlays.map { item ->
+                                                            if (item.id == ov.id) {
+                                                                item.copy(
+                                                                    x = (item.x + pan.x / containerWidthPx.coerceAtLeast(1f)).coerceIn(0.08f, 0.92f),
+                                                                    y = (item.y + pan.y / containerHeightPx.coerceAtLeast(1f)).coerceIn(0.08f, 0.92f),
+                                                                    scale = (item.scale * zoom).coerceIn(0.18f, 1.2f),
+                                                                    rotationDeg = item.rotationDeg + rotation
+                                                                )
+                                                            } else item
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val bmp = previewBmp
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = ov.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Live Draggable Text Overlays (with cached online font support!)
                             project.textOverlays.filter { currentPositionMs in it.startMs..it.endMs }.forEach { item ->
+                                val customFontFamily = remember(item.fontPath) {
+                                    item.fontPath?.let { path ->
+                                        runCatching {
+                                            val f = File(path)
+                                            if (f.exists()) FontFamily(Typeface.createFromFile(f)) else null
+                                        }.getOrNull()
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .offset {
@@ -699,6 +946,7 @@ fun StudioScreen(
                                                 ((item.y - 0.5f) * containerHeightPx).roundToInt()
                                             )
                                         }
+                                        .clickable { timelineSelection = TimelineSelection.Text(item.id) }
                                         .pointerInput(item.id, containerWidthPx, containerHeightPx) {
                                             detectDragGestures { change, dragAmount ->
                                                 change.consume()
@@ -723,7 +971,7 @@ fun StudioScreen(
                                             text = item.text,
                                             fontSize = (16f * item.scale).sp,
                                             fontWeight = FontWeight.Bold,
-                                            fontFamily = when (item.fontFamily) {
+                                            fontFamily = customFontFamily ?: when (item.fontFamily) {
                                                 "Serif" -> FontFamily.Serif
                                                 "Mono" -> FontFamily.Monospace
                                                 else -> FontFamily.SansSerif
@@ -735,21 +983,49 @@ fun StudioScreen(
                                 }
                             }
 
-                            // Live Stickers / Watermark preview
+                            // Live Stickers / Watermark preview (supports cached online PNG stickers!)
                             project.stickers.filter { it.isWatermark || currentPositionMs in it.startMs..it.endMs }.forEach { st ->
+                                var stBmp by remember(st.imageUri) { mutableStateOf<Bitmap?>(null) }
+                                LaunchedEffect(st.imageUri) {
+                                    val uriStr = st.imageUri
+                                    if (!uriStr.isNullOrBlank()) {
+                                        stBmp = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                if (uriStr.startsWith("/")) BitmapFactory.decodeFile(uriStr)
+                                                else context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                                                    BitmapFactory.decodeStream(it)
+                                                }
+                                            }.getOrNull()
+                                        }
+                                    }
+                                }
+
                                 Box(
-                                    modifier = Modifier.offset {
-                                        IntOffset(
-                                            ((st.x - 0.5f) * containerWidthPx).roundToInt(),
-                                            ((st.y - 0.5f) * containerHeightPx).roundToInt()
+                                    modifier = Modifier
+                                        .offset {
+                                            IntOffset(
+                                                ((st.x - 0.5f) * containerWidthPx).roundToInt(),
+                                                ((st.y - 0.5f) * containerHeightPx).roundToInt()
+                                            )
+                                        }
+                                        .clickable { timelineSelection = TimelineSelection.Sticker(st.id) }
+                                ) {
+                                    val bmp = stBmp
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = st.symbol,
+                                            modifier = Modifier
+                                                .size((36f * st.scale).dp)
+                                                .graphicsLayer { alpha = st.opacity }
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (st.isWatermark) "LOGO" else st.symbol,
+                                            fontSize = (18f * st.scale).sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = st.opacity)
                                         )
                                     }
-                                ) {
-                                    Text(
-                                        text = if (st.isWatermark) "LOGO" else st.symbol,
-                                        fontSize = (18f * st.scale).sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = st.opacity)
-                                    )
                                 }
                             }
 
@@ -774,18 +1050,18 @@ fun StudioScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
-                                modifier = Modifier.size(64.dp)
+                                modifier = Modifier.size(60.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Redă", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(36.dp))
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(34.dp))
                                 }
                             }
                         }
 
                         // Top overlay pills showing active non-destructive effects
                         Row(
-                            modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (project.reframeRatio != ReframeRatio.ORIGINAL) {
                                 OverlayStatusBadge(Icons.Rounded.Crop, project.reframeRatio.label)
@@ -799,6 +1075,9 @@ fun StudioScreen(
                             }
                             if (kotlin.math.abs(project.playbackSpeed - 1f) > 0.04f) {
                                 OverlayStatusBadge(Icons.Rounded.Speed, String.format("%.2f×", project.playbackSpeed))
+                            }
+                            if (project.overlays.isNotEmpty()) {
+                                OverlayStatusBadge(Icons.Rounded.PictureInPictureAlt, "${project.overlays.size} PiP")
                             }
                         }
 
@@ -814,73 +1093,105 @@ fun StudioScreen(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp).size(40.dp)
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(38.dp)
                         ) {
                             Icon(
                                 imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = if (isMuted) "Activează sunetul" else "Dezactivează sunetul",
-                                modifier = Modifier.size(20.dp)
+                                contentDescription = if (isMuted) "Unmute" else "Mute",
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Middle: Interactive Multi-Track Visual Timeline
+            // Middle: CapCut-style Multi-Track Visual Timeline
             TimelineEditorPanel(
                 frames = timelineFrames,
-                durationMs = effectiveDuration,
+                durationMs = totalTimelineDuration,
                 currentPositionMs = currentPositionMs,
                 trimStartMs = project.trimStartMs,
-                trimEndMs = effectiveTrimEnd,
+                trimEndMs = totalTimelineDuration,
                 silenceSegments = project.silenceSegments,
                 cleanCutEnabled = project.cleanCutEnabled,
                 isPlaying = isPlaying,
                 loopTrim = loopTrim,
-                onSeek = { targetMs ->
-                    currentPositionMs = targetMs
-                    exoPlayer.seekTo(targetMs)
-                },
+                onSeek = seekToTimelineMs,
                 onTrimChanged = { startMs, endMs ->
                     onUpdateProject { it.copy(trimStartMs = startMs, trimEndMs = endMs) }
-                    if (currentPositionMs < startMs) exoPlayer.seekTo(startMs)
-                    else if (currentPositionMs > endMs) exoPlayer.seekTo(endMs)
                 },
                 onTogglePlay = togglePlay,
-                onSkipBy = { deltaMs ->
-                    val next = (exoPlayer.currentPosition + deltaMs).coerceIn(project.trimStartMs, effectiveTrimEnd)
-                    exoPlayer.seekTo(next)
-                    currentPositionMs = next
-                },
+                onSkipBy = { deltaMs -> seekToTimelineMs(currentPositionMs + deltaMs) },
                 onResetTrim = {
-                    onUpdateProject { it.copy(trimStartMs = 0L, trimEndMs = effectiveDuration) }
-                    exoPlayer.seekTo(0L)
-                    currentPositionMs = 0L
+                    onUpdateProject { it.copy(trimStartMs = 0L, trimEndMs = totalTimelineDuration) }
+                    seekToTimelineMs(0L)
                 },
                 onToggleLoop = { loopTrim = !loopTrim },
-                clips = project.effectiveClips,
+                clips = effectiveClips,
                 selectedClipId = project.selectedClipId,
                 markers = project.markers,
+                overlays = project.overlays,
                 textOverlays = project.textOverlays,
                 subtitles = project.subtitles,
                 stickers = project.stickers,
                 audioTracks = project.audioTracks,
+                selection = timelineSelection,
                 canUndo = canUndo,
                 canRedo = canRedo,
-                onSelectClip = { clipId -> onUpdateProject { it.copy(selectedClipId = clipId) } },
+                onSelectItem = { timelineSelection = it },
+                onSelectClip = { clipId ->
+                    onUpdateProject { it.copy(selectedClipId = clipId) }
+                    timelineSelection = TimelineSelection.MainClip(clipId)
+                },
                 onUndo = onUndo,
                 onRedo = onRedo,
                 onAddMarker = { pos ->
-                    onAddMarker(pos, "Marcaj")
-                    scope.launch { snackbarHostState.showSnackbar("Marcaj adăugat la ${com.nelocut.app.model.formatPreciseTime(pos)}.") }
+                    onAddMarker(pos, "Marker")
+                    scope.launch { snackbarHostState.showSnackbar("Marker added at ${formatPreciseTime(pos)}.") }
+                },
+                onSplitAtPlayhead = {
+                    val ok = onSplitAt(currentPositionMs)
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (ok) "Clip split at ${formatPreciseTime(currentPositionMs)}."
+                            else "Move the playhead inside a clip to split it."
+                        )
+                    }
+                },
+                onDeleteSelected = performDeleteSelected,
+                onAppendClipClick = {
+                    appendClipLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                    )
                 },
                 onOpenTransitions = { clipId ->
                     onUpdateProject { it.copy(selectedClipId = clipId) }
                     activeTool = StudioTool.TRANSITIONS
+                },
+                onTrimClip = onTrimClip,
+                onTrimOverlay = { id, newStart, newEnd ->
+                    onUpdateProject { p ->
+                        p.copy(overlays = p.overlays.map { if (it.id == id) it.copy(startMs = newStart, endMs = newEnd) else it })
+                    }
+                },
+                onTrimAudio = { id, newStart, newEnd ->
+                    onUpdateProject { p ->
+                        p.copy(audioTracks = p.audioTracks.map { if (it.id == id) it.copy(startMs = newStart, endMs = newEnd) else it })
+                    }
+                },
+                onTrimText = { id, newStart, newEnd ->
+                    onUpdateProject { p ->
+                        p.copy(textOverlays = p.textOverlays.map { if (it.id == id) it.copy(startMs = newStart, endMs = newEnd) else it })
+                    }
+                },
+                onTrimSticker = { id, newStart, newEnd ->
+                    onUpdateProject { p ->
+                        p.copy(stickers = p.stickers.map { if (it.id == id) it.copy(startMs = newStart, endMs = newEnd) else it })
+                    }
                 }
             )
 
-            // Bottom: Horizontal Scrollable Google Material You Studio Tool Dock (4 original tools first!)
+            // Bottom: Horizontal Scrollable Google Material You Studio Tool Dock
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -901,11 +1212,13 @@ fun StudioScreen(
                         Triple(StudioTool.AUTO_BLUR, Icons.Rounded.BlurOn, project.autoBlurEnabled || activeTool == StudioTool.AUTO_BLUR),
                         Triple(StudioTool.AUTO_REFRAME, Icons.Rounded.Crop, project.reframeRatio != ReframeRatio.ORIGINAL || activeTool == StudioTool.AUTO_REFRAME),
                         Triple(StudioTool.SPLIT, Icons.Rounded.CallSplit, project.clips.size > 1),
+                        Triple(StudioTool.DELETE, Icons.Rounded.Delete, false),
+                        Triple(StudioTool.OVERLAY, Icons.Rounded.PictureInPictureAlt, project.overlays.isNotEmpty() || activeTool == StudioTool.OVERLAY),
                         Triple(StudioTool.SPEED, Icons.Rounded.Speed, project.playbackSpeed != 1f || activeTool == StudioTool.SPEED),
                         Triple(StudioTool.TRANSFORM, Icons.Rounded.Transform, project.rotationDeg != 0 || project.flipHorizontal || project.flipVertical),
                         Triple(StudioTool.FREEZE, Icons.Rounded.AcUnit, activeTool == StudioTool.FREEZE),
-                        Triple(StudioTool.REVERSE, Icons.Rounded.FastRewind, project.effectiveClips.any { it.isReversed }),
-                        Triple(StudioTool.KEYFRAMES, Icons.Rounded.Diamond, project.effectiveClips.any { it.keyframes.isNotEmpty() }),
+                        Triple(StudioTool.REVERSE, Icons.Rounded.FastRewind, effectiveClips.any { it.isReversed }),
+                        Triple(StudioTool.KEYFRAMES, Icons.Rounded.Diamond, effectiveClips.any { it.keyframes.isNotEmpty() }),
                         Triple(StudioTool.TRANSITIONS, Icons.Rounded.SwapHoriz, activeTool == StudioTool.TRANSITIONS),
                         Triple(StudioTool.TEXT, Icons.Rounded.TextFields, project.textOverlays.isNotEmpty()),
                         Triple(StudioTool.SUBTITLES, Icons.Rounded.ClosedCaption, project.subtitles.isNotEmpty()),
@@ -935,17 +1248,18 @@ fun StudioScreen(
                                         val ok = onSplitAt(currentPositionMs)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                if (ok) "Clip împărțit la ${com.nelocut.app.model.formatPreciseTime(currentPositionMs)}."
-                                                else "Mută playhead-ul în interiorul clipului pentru a-l împărți."
+                                                if (ok) "Clip split at ${formatPreciseTime(currentPositionMs)}."
+                                                else "Move the playhead inside a clip to split it."
                                             )
                                         }
                                     }
+                                    StudioTool.DELETE -> performDeleteSelected()
                                     StudioTool.REVERSE -> {
                                         val rev = onToggleReverseClip(project.selectedClipId)
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
-                                                if (rev) "Segment marcat Reverse (inversat)."
-                                                else "Reverse dezactivat pe segment."
+                                                if (rev) "Segment marked Reverse."
+                                                else "Reverse disabled for segment."
                                             )
                                         }
                                     }
@@ -990,11 +1304,11 @@ fun StudioScreen(
             onActionFeedback = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
             onInsertFreezeFrame = { durMs ->
                 val ok = onInsertFreezeFrame(currentPositionMs, durMs)
-                scope.launch { snackbarHostState.showSnackbar(if (ok) "Freeze Frame inserat (${durMs / 1000}s)." else "Nu s-a putut insera Freeze Frame.") }
+                scope.launch { snackbarHostState.showSnackbar(if (ok) "Freeze frame inserted (${durMs / 1000}s)." else "Could not insert freeze frame.") }
             },
             onAddKeyframe = { prop, value, interp ->
                 onAddKeyframe(project.selectedClipId, currentPositionMs, prop, value, interp)
-                scope.launch { snackbarHostState.showSnackbar("Keyframe ${prop.label} adăugat.") }
+                scope.launch { snackbarHostState.showSnackbar("${prop.label} keyframe added.") }
             },
             onRemoveKeyframe = { kfId -> onRemoveKeyframe(project.selectedClipId, kfId) },
             onImportSrt = { importSrtLauncher.launch(arrayOf("text/*", "application/x-subrip", "*/*")) },
@@ -1020,7 +1334,7 @@ fun StudioScreen(
                         volume = 1.0f
                     )
                     onUpdateProject { it.copy(audioTracks = it.audioTracks + track) }
-                    scope.launch { snackbarHostState.showSnackbar("Voiceover salvat pe timeline.") }
+                    scope.launch { snackbarHostState.showSnackbar("Voiceover saved to Audio track.") }
                 }
             },
             onCancelVoiceover = {
@@ -1028,6 +1342,11 @@ fun StudioScreen(
                 isRecordingVoiceover = false
             },
             onPickCubeLut = { pickLutLauncher.launch(arrayOf("*/*")) },
+            onPickOverlayMedia = {
+                pickOverlayLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                )
+            },
             onClearExportHistory = onClearExportHistory
         )
     }

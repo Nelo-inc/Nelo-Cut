@@ -19,6 +19,8 @@ import com.nelocut.app.model.MaskSettings
 import com.nelocut.app.model.MaskShape
 import com.nelocut.app.model.NoiseReductionPreset
 import com.nelocut.app.model.NormalizedFaceRect
+import com.nelocut.app.model.OverlayItem
+import com.nelocut.app.model.OverlayMediaType
 import com.nelocut.app.model.ReframeRatio
 import com.nelocut.app.model.SpeedRampPreset
 import com.nelocut.app.model.StickerItem
@@ -40,6 +42,21 @@ import java.util.UUID
 class ProjectRepository(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isOnboardingCompleted(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun setOnboardingCompleted(completed: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply()
+    }
+
+    fun getPreferredAspectRatio(): ReframeRatio {
+        val name = prefs.getString(KEY_PREFERRED_RATIO, ReframeRatio.ORIGINAL.name)
+        return ReframeRatio.entries.firstOrNull { it.name == name } ?: ReframeRatio.ORIGINAL
+    }
+
+    fun setPreferredAspectRatio(ratio: ReframeRatio) {
+        prefs.edit().putString(KEY_PREFERRED_RATIO, ratio.name).apply()
+    }
 
     fun setActiveDraftId(projectId: String?) {
         prefs.edit().putString(KEY_ACTIVE_DRAFT, projectId).apply()
@@ -113,7 +130,7 @@ class ProjectRepository(context: Context) {
                     add(
                         VideoProject(
                             id = obj.getString("id"),
-                            title = obj.optString("title", "Clip fără nume"),
+                            title = obj.optString("title", "Untitled Clip"),
                             videoUri = obj.getString("videoUri"),
                             thumbnailPath = obj.optString("thumbnailPath").ifBlank { null },
                             durationMs = duration,
@@ -126,7 +143,7 @@ class ProjectRepository(context: Context) {
                             exportPreset = preset,
                             exportTargetMb = obj.optInt("exportTargetMb", 25).coerceIn(2, 500),
                             exportCodec = obj.optString("exportCodec", "H.264"),
-                            exportQuality = obj.optString("exportQuality", "Echilibrat"),
+                            exportQuality = obj.optString("exportQuality", "Balanced"),
                             exportMaxHeight = obj.optInt("exportMaxHeight", 0).takeIf { it > 0 },
                             exportTargetFps = obj.optInt("exportTargetFps", 0).takeIf { it > 0 },
                             exportStripMetadata = obj.optBoolean("exportStripMetadata", true),
@@ -136,15 +153,16 @@ class ProjectRepository(context: Context) {
                             silenceSegments = obj.optJSONArray("silenceSegments").toTimeRanges(),
                             keepSegments = obj.optJSONArray("keepSegments").toTimeRanges(),
                             autoBlurEnabled = obj.optBoolean("autoBlurEnabled", false),
-                            blurTarget = obj.optString("blurTarget", "Fețe"),
+                            blurTarget = obj.optString("blurTarget", "Faces"),
                             blurIntensity = obj.optDouble("blurIntensity", 0.65).toFloat(),
                             blurStyle = obj.optString("blurStyle", "Gaussian"),
                             reframeRatio = ratio,
-                            reframeTracking = obj.optString("reframeTracking", "Subiect"),
+                            reframeTracking = obj.optString("reframeTracking", "Subject"),
                             faceTrackFrames = obj.optJSONArray("faceTrackFrames").toFaceFrames(),
                             clips = obj.optJSONArray("clips").toClips(),
                             selectedClipId = obj.optString("selectedClipId").ifBlank { null },
                             markers = obj.optJSONArray("markers").toMarkers(),
+                            overlays = obj.optJSONArray("overlays").toOverlays(),
                             textOverlays = obj.optJSONArray("textOverlays").toTextOverlays(),
                             subtitles = obj.optJSONArray("subtitles").toSubtitles(),
                             stickers = obj.optJSONArray("stickers").toStickers(),
@@ -159,7 +177,7 @@ class ProjectRepository(context: Context) {
                             playbackSpeed = obj.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.25f, 4f),
                             speedRampPreset = speedRamp,
                             colorAdjustments = obj.optJSONObject("colorAdjustments").toColorAdjustments(),
-                            blurMode = obj.optString("blurMode", "Fețe"),
+                            blurMode = obj.optString("blurMode", "Faces"),
                             manualBlurRegions = obj.optJSONArray("manualBlurRegions").toManualBlurRegions(),
                             maskSettings = obj.optJSONObject("maskSettings").toMaskSettings(),
                             exportHdr = obj.optBoolean("exportHdr", false),
@@ -212,6 +230,7 @@ class ProjectRepository(context: Context) {
                 put("clips", p.clips.toClipsJson())
                 put("selectedClipId", p.selectedClipId ?: "")
                 put("markers", p.markers.toMarkersJson())
+                put("overlays", p.overlays.toOverlaysJson())
                 put("textOverlays", p.textOverlays.toTextJson())
                 put("subtitles", p.subtitles.toSubtitlesJson())
                 put("stickers", p.stickers.toStickersJson())
@@ -321,6 +340,7 @@ class ProjectRepository(context: Context) {
                 JSONObject().apply {
                     put("id", c.id); put("s", c.startMs); put("e", c.endMs)
                     put("ss", c.sourceStartMs); put("se", c.sourceEndMs)
+                    put("su", c.sourceUri ?: "")
                     put("spd", c.speed.toDouble()); put("sr", c.speedRampPreset.name)
                     put("rev", c.isReversed); put("frz", c.isFreezeFrame)
                     put("fms", c.freezeDurationMs); put("fat", c.freezeAtSourceMs)
@@ -357,6 +377,7 @@ class ProjectRepository(context: Context) {
                         endMs = o.optLong("e", 1000L),
                         sourceStartMs = o.optLong("ss", o.optLong("s", 0L)),
                         sourceEndMs = o.optLong("se", o.optLong("e", 1000L)),
+                        sourceUri = o.optString("su").ifBlank { null },
                         speed = o.optDouble("spd", 1.0).toFloat().coerceIn(0.25f, 4f),
                         speedRampPreset = SpeedRampPreset.entries.firstOrNull { it.name == o.optString("sr") } ?: SpeedRampPreset.NONE,
                         isReversed = o.optBoolean("rev", false),
@@ -389,6 +410,56 @@ class ProjectRepository(context: Context) {
         }
     }
 
+    private fun List<OverlayItem>.toOverlaysJson(): JSONArray = JSONArray().also { arr ->
+        forEach { ov ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", ov.id)
+                    put("t", ov.type.name)
+                    put("ttl", ov.title)
+                    put("u", ov.uriString)
+                    put("s", ov.startMs)
+                    put("e", ov.endMs)
+                    put("x", ov.x.toDouble())
+                    put("y", ov.y.toDouble())
+                    put("sc", ov.scale.toDouble())
+                    put("op", ov.opacity.toDouble())
+                    put("rot", ov.rotationDeg.toDouble())
+                    put("cr", ov.cornerRadiusDp.toDouble())
+                }
+            )
+        }
+    }
+
+    private fun JSONArray?.toOverlays(): List<OverlayItem> {
+        if (this == null) return emptyList()
+        return buildList {
+            for (i in 0 until length()) {
+                val o = optJSONObject(i) ?: continue
+                val type = OverlayMediaType.entries.firstOrNull { it.name == o.optString("t") }
+                    ?: OverlayMediaType.IMAGE
+                val uri = o.optString("u", "")
+                if (uri.isBlank()) continue
+                add(
+                    OverlayItem(
+                        id = o.optString("id", UUID.randomUUID().toString()),
+                        type = type,
+                        title = o.optString("ttl", "Overlay"),
+                        uriString = uri,
+                        startMs = o.optLong("s", 0L),
+                        endMs = o.optLong("e", 5000L),
+                        x = o.optDouble("x", 0.5).toFloat(),
+                        y = o.optDouble("y", 0.35).toFloat(),
+                        scale = o.optDouble("sc", 0.45).toFloat(),
+                        opacity = o.optDouble("op", 1.0).toFloat(),
+                        rotationDeg = o.optDouble("rot", 0.0).toFloat(),
+                        cornerRadiusDp = o.optDouble("cr", 16.0).toFloat()
+                    )
+                )
+            }
+        }
+    }
+
     private fun List<TextOverlayItem>.toTextJson(): JSONArray = JSONArray().also { arr ->
         forEach { t ->
             arr.put(
@@ -396,7 +467,7 @@ class ProjectRepository(context: Context) {
                     put("id", t.id); put("txt", t.text); put("s", t.startMs); put("e", t.endMs)
                     put("x", t.x.toDouble()); put("y", t.y.toDouble()); put("sc", t.scale.toDouble())
                     put("rot", t.rotationDeg.toDouble()); put("st", t.style.name)
-                    put("fn", t.fontFamily); put("col", t.colorHex); put("al", t.align); put("an", t.animation.name)
+                    put("fn", t.fontFamily); put("fp", t.fontPath ?: ""); put("col", t.colorHex); put("al", t.align); put("an", t.animation.name)
                 }
             )
         }
@@ -419,8 +490,9 @@ class ProjectRepository(context: Context) {
                         rotationDeg = o.optDouble("rot", 0.0).toFloat(),
                         style = TextStyleType.entries.firstOrNull { it.name == o.optString("st") } ?: TextStyleType.TONAL_PILL,
                         fontFamily = o.optString("fn", "Sans"),
+                        fontPath = o.optString("fp").ifBlank { null },
                         colorHex = o.optLong("col", 0xFFE2E4EC),
-                        align = o.optString("al", "Centru"),
+                        align = o.optString("al", "Center"),
                         animation = ClipAnimationPreset.entries.firstOrNull { it.name == o.optString("an") } ?: ClipAnimationPreset.FADE
                     )
                 )
@@ -606,7 +678,7 @@ class ProjectRepository(context: Context) {
                 add(
                     ManualBlurRegion(
                         id = o.optString("id", UUID.randomUUID().toString()),
-                        label = o.optString("lbl", "Zonă"),
+                        label = o.optString("lbl", "Zone"),
                         startMs = o.optLong("s", 0L),
                         endMs = o.optLong("e", 60_000L),
                         left = o.optDouble("l", 0.3).toFloat(),
@@ -625,5 +697,7 @@ class ProjectRepository(context: Context) {
         private const val KEY_PROJECTS = "projects_json_v2"
         private const val KEY_EXPORT_HISTORY = "export_history_v2"
         private const val KEY_ACTIVE_DRAFT = "active_draft_id_v2"
+        private const val KEY_ONBOARDING_DONE = "onboarding_completed_v3"
+        private const val KEY_PREFERRED_RATIO = "preferred_aspect_ratio_v3"
     }
 }

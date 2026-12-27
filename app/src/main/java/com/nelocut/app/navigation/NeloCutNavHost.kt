@@ -16,10 +16,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nelocut.app.ui.screens.HomeScreen
+import com.nelocut.app.ui.screens.OnboardingScreen
 import com.nelocut.app.ui.screens.StudioScreen
 import com.nelocut.app.viewmodel.NeloCutViewModel
 
 object Routes {
+    const val ONBOARDING = "onboarding"
     const val HOME = "home"
     const val STUDIO = "studio/{projectId}"
 
@@ -32,10 +34,11 @@ fun NeloCutNavHost(
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsState()
+    val startDestination = if (uiState.onboardingCompleted) Routes.HOME else Routes.ONBOARDING
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME,
+        startDestination = startDestination,
         enterTransition = {
             fadeIn(animationSpec = tween(220)) +
                 slideInHorizontally(animationSpec = tween(240)) { it / 8 }
@@ -51,6 +54,18 @@ fun NeloCutNavHost(
                 slideOutHorizontally(animationSpec = tween(240)) { it / 8 }
         }
     ) {
+        composable(Routes.ONBOARDING) {
+            OnboardingScreen(
+                initialPreferredRatio = uiState.preferredAspectRatio,
+                onComplete = { ratio ->
+                    viewModel.completeOnboarding(ratio)
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.ONBOARDING) { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable(Routes.HOME) {
             HomeScreen(
                 projects = uiState.projects,
@@ -124,6 +139,11 @@ fun NeloCutNavHost(
                     onUndo = { viewModel.undo(projectId) },
                     onRedo = { viewModel.redo(projectId) },
                     onSplitAt = { pos -> viewModel.splitClipAt(projectId, pos) },
+                    onDeleteClip = { clipId -> viewModel.deleteClip(projectId, clipId) },
+                    onAppendClip = { uri, onDone -> viewModel.appendVideoClip(projectId, uri, onDone) },
+                    onTrimClip = { clipId, startDelta, endDelta ->
+                        viewModel.trimClip(projectId, clipId, startDelta, endDelta)
+                    },
                     onInsertFreezeFrame = { pos, dur -> viewModel.insertFreezeFrame(projectId, pos, dur) },
                     onToggleReverseClip = { clipId -> viewModel.toggleReverseClip(projectId, clipId) },
                     onAddMarker = { pos, note -> viewModel.addMarker(projectId, pos, note) },

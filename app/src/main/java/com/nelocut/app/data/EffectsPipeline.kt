@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaCodecList
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
@@ -40,6 +41,7 @@ import com.nelocut.app.model.KeyframeEvaluator
 import com.nelocut.app.model.KeyframeProperty
 import com.nelocut.app.model.MaskShape
 import com.nelocut.app.model.NoiseReductionPreset
+import com.nelocut.app.model.OverlayMediaType
 import com.nelocut.app.model.StickerKind
 import com.nelocut.app.model.SubtitleCue
 import com.nelocut.app.model.TextStyleType
@@ -47,6 +49,7 @@ import com.nelocut.app.model.TimelineClip
 import com.nelocut.app.model.VideoProject
 import com.nelocut.app.model.VisualEffectType
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -228,6 +231,7 @@ object EffectsPipeline {
     ): Effect? {
         val needsOverlay = (project.autoBlurEnabled && (project.faceTrackFrames.isNotEmpty() || project.manualBlurRegions.isNotEmpty())) ||
             project.maskSettings.enabled ||
+            project.overlays.isNotEmpty() ||
             project.textOverlays.isNotEmpty() ||
             project.subtitles.isNotEmpty() ||
             project.stickers.isNotEmpty() ||
@@ -238,12 +242,56 @@ object EffectsPipeline {
 
         val stickerBitmaps = HashMap<String, Bitmap>()
         project.stickers.forEach { sticker ->
-            if (sticker.kind == StickerKind.IMAGE_LOGO && !sticker.imageUri.isNullOrBlank()) {
+            if (!sticker.imageUri.isNullOrBlank()) {
                 runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(sticker.imageUri))?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.let { bmp ->
-                            stickerBitmaps[sticker.id] = bmp
+                    val uriStr = sticker.imageUri
+                    if (uriStr.startsWith("/")) {
+                        BitmapFactory.decodeFile(uriStr)?.let { stickerBitmaps[sticker.id] = it }
+                    } else {
+                        context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                            BitmapFactory.decodeStream(stream)?.let { bmp ->
+                                stickerBitmaps[sticker.id] = bmp
+                            }
                         }
+                    }
+                }
+            }
+        }
+
+        val overlayImageBitmaps = HashMap<String, Bitmap>()
+        val overlayVideoRetrievers = HashMap<String, MediaMetadataRetriever>()
+        project.overlays.forEach { ov ->
+            runCatching {
+                when (ov.type) {
+                    OverlayMediaType.IMAGE -> {
+                        val uri = Uri.parse(ov.uriString)
+                        if (ov.uriString.startsWith("/")) {
+                            BitmapFactory.decodeFile(ov.uriString)?.let { overlayImageBitmaps[ov.id] = it }
+                        } else {
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                BitmapFactory.decodeStream(stream)?.let { bmp ->
+                                    overlayImageBitmaps[ov.id] = bmp
+                                }
+                            }
+                        }
+                    }
+                    OverlayMediaType.VIDEO -> {
+                        val retriever = MediaMetadataRetriever()
+                        retriever.setDataSource(context, Uri.parse(ov.uriString))
+                        overlayVideoRetrievers[ov.id] = retriever
+                    }
+                }
+            }
+        }
+
+        val loadedFonts = HashMap<String, Typeface>()
+        project.textOverlays.forEach { txt ->
+            val path = txt.fontPath
+            if (!path.isNullOrBlank() && !loadedFonts.containsKey(path)) {
+                runCatching {
+                    val f = File(path)
+                    if (f.exists()) {
+                        loadedFonts[path] = Typeface.createFromFile(f)
                     }
                 }
             }
@@ -254,7 +302,10 @@ object EffectsPipeline {
             width = outW.coerceIn(320, 1080),
             height = outH.coerceIn(320, 1920),
             trimStartOffsetMs = trimStartOffsetMs,
-            stickerBitmaps = stickerBitmaps
+            stickerBitmaps = stickerBitmaps,
+            overlayImageBitmaps = overlayImageBitmaps,
+            overlayVideoRetrievers = overlayVideoRetrievers,
+            loadedFonts = loadedFonts
         )
         return OverlayEffect(ImmutableList.of<TextureOverlay>(overlay))
     }
@@ -361,7 +412,10 @@ object EffectsPipeline {
         private val width: Int,
         private val height: Int,
         private val trimStartOffsetMs: Long,
-        private val stickerBitmaps: Map<String, Bitmap>
+        private val stickerBitmaps: Map<String, Bitmap>,
+        private val overlayImageBitmaps: Map<String, Bitmap>,
+        private val overlayVideoRetrievers: Map<String, MediaMetadataRetriever>,
+        private val loadedFonts: Map<String, Typeface>
     ) : BitmapOverlay() {
 
         private val bitmap: Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -373,6 +427,7 @@ object EffectsPipeline {
         }
         private val rectF = RectF()
         private val overlaySettings: OverlaySettings = StaticOverlaySettings.Builder().build()
+        private val videoFrameCache = HashMap<String, Pair<Long, Bitmap>>()
 
         override fun getBitmap(presentationTimeUs: Long): Bitmap {
             bitmap.eraseColor(Color.TRANSPARENT)
@@ -408,22 +463,74 @@ object EffectsPipeline {
             // 4. Visual effects (VHS/CRT, Film Grain, Chromatic Aberration, Glitch)
             drawVisualEffect(timeMs)
 
-            // 5. Stickers & Watermark/Logo
+            // 5. Overlay / PiP (Image & Video overlays)
+            drawOverlays(timeMs)
+
+            // 6. Stickers & Watermark/Logo
             drawStickers(timeMs)
 
-            // 6. Text Overlays
+            // 7. Text Overlays
             drawTextOverlays(timeMs)
 
-            // 7. Subtitles
+            // 8. Subtitles
             drawSubtitles(timeMs)
 
             return bitmap
         }
 
+        private fun drawOverlays(timeMs: Long) {
+            project.overlays.forEach { ov ->
+                if (timeMs !in ov.startMs..ov.endMs) return@forEach
+                val frameBmp: Bitmap? = when (ov.type) {
+                    OverlayMediaType.IMAGE -> overlayImageBitmaps[ov.id]
+                    OverlayMediaType.VIDEO -> {
+                        val retriever = overlayVideoRetrievers[ov.id]
+                        if (retriever != null) {
+                            val localMs = (timeMs - ov.startMs).coerceAtLeast(0L)
+                            val bucketMs = (localMs / 100L) * 100L // ~10fps smooth cache for fast export
+                            val cached = videoFrameCache[ov.id]
+                            if (cached != null && cached.first == bucketMs) {
+                                cached.second
+                            } else {
+                                runCatching {
+                                    retriever.getFrameAtTime(
+                                        bucketMs * 1000L,
+                                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                                    )
+                                }.getOrNull()?.also { bmp ->
+                                    videoFrameCache[ov.id] = bucketMs to bmp
+                                } ?: cached?.second
+                            }
+                        } else null
+                    }
+                }
+                if (frameBmp == null) return@forEach
+
+                val aspect = frameBmp.width.toFloat() / frameBmp.height.toFloat().coerceAtLeast(1f)
+                val drawW = (minOf(width, height) * ov.scale.coerceIn(0.15f, 1.5f) * 1.15f).coerceAtLeast(24f)
+                val drawH = (drawW / aspect).coerceAtLeast(24f)
+                val cx = ov.x * width
+                val cy = ov.y * height
+                rectF.set(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f)
+
+                val cornerPx = ov.cornerRadiusDp * (width / 360f)
+                val saved = canvas.save()
+                if (abs(ov.rotationDeg) > 0.1f) canvas.rotate(ov.rotationDeg, cx, cy)
+                val clipPath = Path().apply {
+                    addRoundRect(rectF, cornerPx, cornerPx, Path.Direction.CW)
+                }
+                canvas.clipPath(clipPath)
+                paint.alpha = (ov.opacity * 255f).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(frameBmp, null, rectF, paint)
+                paint.alpha = 255
+                canvas.restoreToCount(saved)
+            }
+        }
+
         private fun drawBlurLayer(timeMs: Long) {
             val alpha = (180 + (project.blurIntensity * 75f)).toInt().coerceIn(180, 255)
             // ML Kit tracked faces
-            if (project.faceTrackFrames.isNotEmpty() && project.blurMode != "Zone manuale") {
+            if (project.faceTrackFrames.isNotEmpty() && project.blurMode != "Manual zones" && project.blurMode != "Zone manuale") {
                 val faces = FaceTrackingAnalyzer.interpolateFacesAt(project.faceTrackFrames, timeMs)
                 faces.forEach { face ->
                     rectF.set(
@@ -452,7 +559,7 @@ object EffectsPipeline {
 
         private fun drawSingleBlurRect(bounds: RectF, alpha: Int) {
             when (project.blurStyle) {
-                "Pixelat" -> {
+                "Pixelated", "Pixelat" -> {
                     val cols = 6
                     val rows = 7
                     val cw = (bounds.width() / cols).coerceAtLeast(4f)
@@ -476,7 +583,7 @@ object EffectsPipeline {
                         }
                     }
                 }
-                "Discret" -> {
+                "Discreet", "Discret" -> {
                     paint.color = Color.argb((alpha * 0.78f).toInt(), 28, 32, 38)
                     canvas.drawOval(bounds, paint)
                 }
@@ -610,15 +717,15 @@ object EffectsPipeline {
                 val cy = item.y * height
                 val textSize = (minOf(width, height) * 0.052f * item.scale.coerceIn(0.5f, 2.5f))
                 val textColor = item.colorHex.toInt()
-                paint.typeface = when (item.fontFamily) {
+                paint.typeface = item.fontPath?.let { loadedFonts[it] } ?: when (item.fontFamily) {
                     "Serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
                     "Mono" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     else -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 }
                 paint.textSize = textSize
                 paint.textAlign = when (item.align) {
-                    "Stânga" -> Paint.Align.LEFT
-                    "Dreapta" -> Paint.Align.RIGHT
+                    "Left", "Stânga" -> Paint.Align.LEFT
+                    "Right", "Dreapta" -> Paint.Align.RIGHT
                     else -> Paint.Align.CENTER
                 }
 

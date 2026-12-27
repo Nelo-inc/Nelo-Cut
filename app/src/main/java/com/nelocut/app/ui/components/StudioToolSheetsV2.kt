@@ -200,11 +200,11 @@ fun SpeedRampContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.Speed,
-        title = "Viteză & Speed Ramp",
-        subtitle = "0.25× – 4.0× · păstrează pitch-ul natural al vocii"
+        title = "Speed & Speed Ramp",
+        subtitle = "0.25× – 4.0× · preserves natural voice pitch"
     )
 
-    Text("Preset-uri viteză", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Speed presets", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -231,7 +231,7 @@ fun SpeedRampContent(
     }
 
     V2LabeledSlider(
-        label = "Viteză fină",
+        label = "Fine speed",
         valueText = String.format("%.2f×", project.playbackSpeed),
         value = project.playbackSpeed,
         valueRange = 0.25f..4.0f,
@@ -268,7 +268,7 @@ fun SpeedRampContent(
     V2InfoCard {
         Text(project.speedRampPreset.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            "Durată rezultată estimată: ${formatPreciseTime(project.trimmedDurationMs)}",
+            "Estimated duration: ${formatPreciseTime(project.trimmedDurationMs)}",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
@@ -277,7 +277,7 @@ fun SpeedRampContent(
     Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Aplică viteza")
+        Text("Apply speed")
     }
 }
 
@@ -295,8 +295,8 @@ fun TransformContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.Transform,
-        title = "Transformă",
-        subtitle = "Rotire, oglindire, aspect ratio și zoom manual"
+        title = "Transform",
+        subtitle = "Rotate, flip, aspect ratio & manual zoom"
     )
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -372,10 +372,10 @@ fun TransformContent(
             shape = CircleShape,
             modifier = Modifier.weight(1f)
         ) {
-            Text("Resetează")
+            Text("Reset")
         }
         Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.weight(1.4f)) {
-            Text("Aplică")
+            Text("Apply")
         }
     }
 }
@@ -395,7 +395,7 @@ fun FreezeFrameContent(
     V2SheetHeader(
         icon = Icons.Rounded.AcUnit,
         title = "Freeze Frame",
-        subtitle = "Îngheață cadrul de la ${formatPreciseTime(currentPositionMs)}"
+        subtitle = "Freeze frame at ${formatPreciseTime(currentPositionMs)}"
     )
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -412,7 +412,7 @@ fun FreezeFrameContent(
         }
     }
 
-    V2LabeledSlider("Durată înghețare", String.format("%.1fs", durSec), durSec, 1f..5f) { durSec = it }
+    V2LabeledSlider("Freeze duration", String.format("%.1fs", durSec), durSec, 1f..5f) { durSec = it }
 
     Button(
         onClick = { onInsertFreeze((durSec * 1000f).toLong()) },
@@ -421,7 +421,7 @@ fun FreezeFrameContent(
     ) {
         Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Inserează Freeze Frame")
+        Text("Insert Freeze Frame")
     }
 }
 
@@ -445,7 +445,7 @@ fun KeyframesContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.Diamond,
-        title = "Keyframes & Animații",
+        title = "Keyframes & Animations",
         subtitle = "La playhead: ${formatPreciseTime(currentPositionMs)}"
     )
 
@@ -489,10 +489,10 @@ fun KeyframesContent(
     ) {
         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Adaugă keyframe aici")
+        Text("Add keyframe here")
     }
 
-    Text("Animații rapide clip", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Quick clip animations", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ClipAnimationPreset.entries.forEach { anim ->
             FilterChip(
@@ -524,7 +524,7 @@ fun KeyframesContent(
                         style = MaterialTheme.typography.bodySmall
                     )
                     IconButton(onClick = { onRemoveKeyframe(kf.id) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -548,8 +548,8 @@ fun TransitionsContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.SwapHoriz,
-        title = "Tranziții între clipuri",
-        subtitle = "Se aplică după segmentul activ (${project.effectiveClips.size} segmente)"
+        title = "Clip Transitions",
+        subtitle = "Applied after active clip (${project.effectiveClips.size} segments)"
     )
 
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -568,7 +568,7 @@ fun TransitionsContent(
         }
     }
 
-    V2LabeledSlider("Durată tranziție", String.format("%.1fs", currentDurSec), currentDurSec, 0.2f..1.5f) { sec ->
+    V2LabeledSlider("Transition duration", String.format("%.1fs", currentDurSec), currentDurSec, 0.2f..1.5f) { sec ->
         val targetId = activeClip?.id
         onUpdateProject { p ->
             p.copy(clips = p.effectiveClips.map { if (it.id == targetId) it.copy(transitionDurationMs = (sec * 1000f).toLong()) else it })
@@ -576,7 +576,7 @@ fun TransitionsContent(
     }
 
     Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-        Text("Salvează tranziția")
+        Text("Save transition")
     }
 }
 
@@ -588,87 +588,131 @@ fun TransitionsContent(
 fun TextOverlayContent(
     project: VideoProject,
     currentPositionMs: Long,
-    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onActionFeedback: (String) -> Unit = {}
 ) {
+    var activeTab by remember { mutableStateOf(0) } // 0 = Editor, 1 = Online Fonts
     var draftText by remember { mutableStateOf("") }
     var style by remember { mutableStateOf(TextStyleType.TONAL_PILL) }
     var font by remember { mutableStateOf("Sans") }
+    var customFontPath by remember { mutableStateOf<String?>(null) }
     var anim by remember { mutableStateOf(ClipAnimationPreset.FADE) }
     var scale by remember { mutableFloatStateOf(1.0f) }
 
     V2SheetHeader(
         icon = Icons.Rounded.TextFields,
-        title = "Text & Etichete",
-        subtitle = "Poți trage textul direct peste preview"
+        title = "Text & Labels",
+        subtitle = "Drag text directly over the video preview"
     )
-
-    OutlinedTextField(
-        value = draftText,
-        onValueChange = { draftText = it },
-        label = { Text("Scrie textul…") },
-        singleLine = true,
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
-    )
-
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextStyleType.entries.forEach { st ->
-            FilterChip(selected = style == st, onClick = { style = st }, label = { Text(st.label) }, shape = CircleShape)
-        }
-    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Sans", "Serif", "Mono").forEach { fn ->
-            FilterChip(selected = font == fn, onClick = { font = fn }, label = { Text(fn) }, shape = CircleShape)
-        }
+        FilterChip(
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            label = { Text("Text Editor") },
+            shape = CircleShape
+        )
+        FilterChip(
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            label = { Text("Online Fonts") },
+            shape = CircleShape
+        )
     }
 
-    V2LabeledSlider("Mărime", "${(scale * 100).roundToInt()}%", scale, 0.6f..2.0f) { scale = it }
+    if (activeTab == 1) {
+        OnlineFontsSection(
+            selectedFontName = font,
+            onFontSelected = { fontName, fontPath ->
+                font = fontName
+                customFontPath = fontPath
+                activeTab = 0
+            },
+            onFeedback = onActionFeedback
+        )
+    } else {
+        OutlinedTextField(
+            value = draftText,
+            onValueChange = { draftText = it },
+            label = { Text("Enter text…") },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ClipAnimationPreset.entries.forEach { a ->
-            FilterChip(selected = anim == a, onClick = { anim = a }, label = { Text(a.label) }, shape = CircleShape)
-        }
-    }
-
-    Button(
-        onClick = {
-            if (draftText.isNotBlank()) {
-                val endMs = (currentPositionMs + 4000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L))
-                val item = TextOverlayItem(
-                    text = draftText.trim(),
-                    startMs = currentPositionMs,
-                    endMs = endMs,
-                    style = style,
-                    fontFamily = font,
-                    scale = scale,
-                    animation = anim
-                )
-                onUpdateProject { it.copy(textOverlays = it.textOverlays + item) }
-                draftText = ""
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextStyleType.entries.forEach { st ->
+                FilterChip(selected = style == st, onClick = { style = st }, label = { Text(st.label) }, shape = CircleShape)
             }
-        },
-        shape = CircleShape,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Adaugă la ${formatPreciseTime(currentPositionMs)}")
-    }
+        }
 
-    if (project.textOverlays.isNotEmpty()) {
-        V2InfoCard {
-            Text("Straturi text (${project.textOverlays.size})", style = MaterialTheme.typography.labelLarge)
-            project.textOverlays.forEach { item ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${formatPreciseTime(item.startMs)} – ${formatPreciseTime(item.endMs)} · ${item.style.label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = {
-                        onUpdateProject { p -> p.copy(textOverlays = p.textOverlays.filterNot { it.id == item.id }) }
-                    }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge")
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Sans", "Serif", "Mono").forEach { fn ->
+                FilterChip(
+                    selected = font == fn && customFontPath == null,
+                    onClick = { font = fn; customFontPath = null },
+                    label = { Text(fn) },
+                    shape = CircleShape
+                )
+            }
+            if (customFontPath != null) {
+                FilterChip(
+                    selected = true,
+                    onClick = { activeTab = 1 },
+                    label = { Text(font) },
+                    shape = CircleShape
+                )
+            }
+        }
+
+        V2LabeledSlider("Size", "${(scale * 100).roundToInt()}%", scale, 0.6f..2.0f) { scale = it }
+
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClipAnimationPreset.entries.forEach { a ->
+                FilterChip(selected = anim == a, onClick = { anim = a }, label = { Text(a.label) }, shape = CircleShape)
+            }
+        }
+
+        Button(
+            onClick = {
+                if (draftText.isNotBlank()) {
+                    val endMs = (currentPositionMs + 4000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L))
+                    val item = TextOverlayItem(
+                        text = draftText.trim(),
+                        startMs = currentPositionMs,
+                        endMs = endMs,
+                        style = style,
+                        fontFamily = font,
+                        fontPath = customFontPath,
+                        scale = scale,
+                        animation = anim
+                    )
+                    onUpdateProject { it.copy(textOverlays = it.textOverlays + item) }
+                    draftText = ""
+                }
+            },
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Add at ${formatPreciseTime(currentPositionMs)}")
+        }
+
+        if (project.textOverlays.isNotEmpty()) {
+            V2InfoCard {
+                Text("Text layers (${project.textOverlays.size})", style = MaterialTheme.typography.labelLarge)
+                project.textOverlays.forEach { item ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatPreciseTime(item.startMs)} – ${formatPreciseTime(item.endMs)} · ${item.fontFamily}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {
+                            onUpdateProject { p -> p.copy(textOverlays = p.textOverlays.filterNot { it.id == item.id }) }
+                        }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                        }
                     }
                 }
             }
@@ -693,7 +737,7 @@ fun SubtitlesContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.ClosedCaption,
-        title = "Subtitrări Offline",
+        title = "Subtitles (.SRT / .VTT)",
         subtitle = "Import/export .srt & .vtt, editor rapid de linii"
     )
 
@@ -716,7 +760,7 @@ fun SubtitlesContent(
     OutlinedTextField(
         value = cueText,
         onValueChange = { cueText = it },
-        label = { Text("Adaugă linie la ${formatPreciseTime(currentPositionMs)}") },
+        label = { Text("Add cue at ${formatPreciseTime(currentPositionMs)}") },
         singleLine = true,
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth()
@@ -737,14 +781,14 @@ fun SubtitlesContent(
         shape = CircleShape,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Adaugă subtitrare")
+        Text("Add subtitle")
     }
 
     V2InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Text(
-                "Transcriere automată offline: gata de activare când adaugi un model local Whisper/Vosk.",
+                "Offline auto-transcription ready when a local Whisper/Vosk model is added.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -761,7 +805,7 @@ fun SubtitlesContent(
                         Text(cue.text, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     }
                     IconButton(onClick = { onUpdateProject { p -> p.copy(subtitles = p.subtitles.filterNot { it.id == cue.id }) } }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -778,43 +822,69 @@ fun StickersWatermarkContent(
     project: VideoProject,
     currentPositionMs: Long,
     onPickLogoImage: () -> Unit,
-    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onActionFeedback: (String) -> Unit = {}
 ) {
+    var activeTab by remember { mutableStateOf(0) } // 0 = Local, 1 = Online Stickers
     val emojis = listOf("✨", "🔥", "🎬", "❤️", "😂", "⭐", "🚀", "👀", "⚡", "🎯", "NEW", "LIVE", "HD")
     var opacity by remember { mutableFloatStateOf(0.9f) }
 
     V2SheetHeader(
         icon = Icons.Rounded.EmojiEmotions,
-        title = "Stickere & Watermark",
-        subtitle = "Badge-uri locale, emoji și logo propriu"
+        title = "Stickers & Watermark",
+        subtitle = "Local badges, online Twemoji PNGs & custom logos"
     )
 
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        emojis.forEach { sym ->
-            FilterChip(
-                selected = false,
-                onClick = {
-                    val item = StickerItem(
-                        kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
-                        symbol = sym,
-                        startMs = currentPositionMs,
-                        endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
-                        opacity = opacity
-                    )
-                    onUpdateProject { it.copy(stickers = it.stickers + item) }
-                },
-                label = { Text(sym) },
-                shape = CircleShape
-            )
-        }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            label = { Text("Local") },
+            shape = CircleShape
+        )
+        FilterChip(
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            label = { Text("Online Stickers") },
+            shape = CircleShape
+        )
     }
 
-    V2LabeledSlider("Opacitate implicită", "${(opacity * 100).roundToInt()}%", opacity, 0.2f..1.0f) { opacity = it }
+    if (activeTab == 1) {
+        OnlineStickersSection(
+            currentPositionMs = currentPositionMs,
+            projectDurationMs = project.durationMs,
+            onAddSticker = { st -> onUpdateProject { it.copy(stickers = it.stickers + st) } },
+            onFeedback = onActionFeedback
+        )
+    } else {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            emojis.forEach { sym ->
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        val item = StickerItem(
+                            kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
+                            symbol = sym,
+                            startMs = currentPositionMs,
+                            endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                            opacity = opacity
+                        )
+                        onUpdateProject { it.copy(stickers = it.stickers + item) }
+                    },
+                    label = { Text(sym) },
+                    shape = CircleShape
+                )
+            }
+        }
 
-    FilledTonalButton(onClick = onPickLogoImage, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Încarcă logo / watermark din galerie")
+        V2LabeledSlider("Default opacity", "${(opacity * 100).roundToInt()}%", opacity, 0.2f..1.0f) { opacity = it }
+
+        FilledTonalButton(onClick = onPickLogoImage, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Upload logo / watermark from gallery")
+        }
     }
 
     if (project.stickers.isNotEmpty()) {
@@ -824,7 +894,7 @@ fun StickersWatermarkContent(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (st.isWatermark) "Watermark logo" else "${st.symbol} · ${formatPreciseTime(st.startMs)}", style = MaterialTheme.typography.bodySmall)
                     IconButton(onClick = { onUpdateProject { p -> p.copy(stickers = p.stickers.filterNot { it.id == st.id }) } }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -841,56 +911,81 @@ fun AudioMixContent(
     project: VideoProject,
     onPickBackgroundMusic: () -> Unit,
     onPickSfx: () -> Unit,
-    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit
+    onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onActionFeedback: (String) -> Unit = {}
 ) {
+    var activeTab by remember { mutableStateOf(0) } // 0 = Mixer, 1 = Online Music
     val m = project.audioMastering
 
     V2SheetHeader(
         icon = Icons.Rounded.MusicNote,
-        title = "Mixaj Audio",
-        subtitle = "Volum separat, muzică de fundal, SFX și Fade-In/Out"
+        title = "Audio & Music",
+        subtitle = "Separate volume, royalty-free online music, SFX & fades"
     )
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Dezactivează sunet original", style = MaterialTheme.typography.bodyMedium)
-        Switch(
-            checked = m.originalMuted,
-            onCheckedChange = { muted ->
-                onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalMuted = muted)) }
-            }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            label = { Text("Mixer") },
+            shape = CircleShape
+        )
+        FilterChip(
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            label = { Text("Online Music") },
+            shape = CircleShape
         )
     }
 
-    V2LabeledSlider(
-        "Volum clip original",
-        if (m.originalMuted) "Mute" else "${(m.originalVolume * 100).roundToInt()}%",
-        m.originalVolume,
-        0f..2f
-    ) { v -> onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalVolume = v, originalMuted = v <= 0.01f)) } }
-
-    V2LabeledSlider("Fade-In", String.format("%.1fs", m.originalFadeInSec), m.originalFadeInSec, 0f..3f) { v ->
-        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeInSec = v)) }
-    }
-    V2LabeledSlider("Fade-Out", String.format("%.1fs", m.originalFadeOutSec), m.originalFadeOutSec, 0f..3f) { v ->
-        onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeOutSec = v)) }
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = onPickBackgroundMusic, shape = CircleShape, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Muzică")
+    if (activeTab == 1) {
+        OnlineMusicSection(
+            projectDurationMs = project.durationMs,
+            onAddAudioTrack = { track -> onUpdateProject { it.copy(audioTracks = it.audioTracks + track) } },
+            onFeedback = onActionFeedback
+        )
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Mute original clip audio", style = MaterialTheme.typography.bodyMedium)
+            Switch(
+                checked = m.originalMuted,
+                onCheckedChange = { muted ->
+                    onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalMuted = muted)) }
+                }
+            )
         }
-        OutlinedButton(onClick = onPickSfx, shape = CircleShape, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("SFX")
+
+        V2LabeledSlider(
+            "Original clip volume",
+            if (m.originalMuted) "Muted" else "${(m.originalVolume * 100).roundToInt()}%",
+            m.originalVolume,
+            0f..2f
+        ) { v -> onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalVolume = v, originalMuted = v <= 0.01f)) } }
+
+        V2LabeledSlider("Fade-In", String.format("%.1fs", m.originalFadeInSec), m.originalFadeInSec, 0f..3f) { v ->
+            onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeInSec = v)) }
+        }
+        V2LabeledSlider("Fade-Out", String.format("%.1fs", m.originalFadeOutSec), m.originalFadeOutSec, 0f..3f) { v ->
+            onUpdateProject { it.copy(audioMastering = it.audioMastering.copy(originalFadeOutSec = v)) }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = onPickBackgroundMusic, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Local Music")
+            }
+            OutlinedButton(onClick = onPickSfx, shape = CircleShape, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("SFX")
+            }
         }
     }
 
     if (project.audioTracks.isNotEmpty()) {
         V2InfoCard {
-            Text("Piste audio (${project.audioTracks.size})", style = MaterialTheme.typography.labelLarge)
+            Text("Audio tracks (${project.audioTracks.size})", style = MaterialTheme.typography.labelLarge)
             project.audioTracks.forEach { tr ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -903,7 +998,7 @@ fun AudioMixContent(
                             Icon(if (tr.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onUpdateProject { p -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == tr.id }) } }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Șterge", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                         }
                     }
                     Slider(
@@ -938,12 +1033,12 @@ fun VoiceoverContent(
     V2SheetHeader(
         icon = Icons.Rounded.Mic,
         title = "Voiceover",
-        subtitle = "Înregistrare microfon sincronizată la ${formatPreciseTime(currentPositionMs)}"
+        subtitle = "Mic recording synced at ${formatPreciseTime(currentPositionMs)}"
     )
 
     V2InfoCard {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (isRecording) "Se înregistrează…" else "Pregătit pentru înregistrare", style = MaterialTheme.typography.titleSmall)
+            Text(if (isRecording) "Recording…" else "Ready to record", style = MaterialTheme.typography.titleSmall)
             Text(formatPreciseTime(recordedDurationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         LinearProgressIndicator(
@@ -956,19 +1051,19 @@ fun VoiceoverContent(
     if (isRecording) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onCancelRecord, shape = CircleShape, modifier = Modifier.weight(1f)) {
-                Text("Anulează")
+                Text("Cancel")
             }
             Button(onClick = onStopRecord, shape = CircleShape, modifier = Modifier.weight(1.4f)) {
                 Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Oprește și salvează")
+                Text("Stop & save")
             }
         }
     } else {
         Button(onClick = onStartRecord, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(52.dp)) {
             Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Începe înregistrarea")
+            Text("Start recording")
         }
     }
 }
@@ -986,8 +1081,8 @@ fun AudioCleanContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.NoiseAware,
-        title = "Curăță Audio",
-        subtitle = "Noise Reduction, Voice Boost, normalizare LUFS și EQ"
+        title = "Audio Clean & EQ",
+        subtitle = "Noise reduction, voice boost, LUFS normalization & EQ"
     )
 
     Text("Noise Reduction (Noise Gate)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1005,7 +1100,7 @@ fun AudioCleanContent(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Column {
             Text("Voice Boost / Normalizare", style = MaterialTheme.typography.bodyMedium)
-            Text("Țintă: ${m.targetLufs.roundToInt()} LUFS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Target: ${m.targetLufs.roundToInt()} LUFS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(
             checked = m.voiceBoost,
@@ -1060,8 +1155,8 @@ fun ColorAdjustContent(
 
     V2SheetHeader(
         icon = Icons.Rounded.Palette,
-        title = "Ajustări Vizuale",
-        subtitle = "Preset-uri și reglaje fine prin RGB Matrix în Media3"
+        title = "Color Adjustments",
+        subtitle = "Presets and fine controls via Media3 RGB Matrix"
     )
 
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1090,16 +1185,16 @@ fun ColorAdjustContent(
         }
     }
 
-    V2LabeledSlider("Luminozitate", "${(c.brightness * 100).roundToInt()}", c.brightness, -0.5f..0.5f) { v ->
+    V2LabeledSlider("Brightness", "${(c.brightness * 100).roundToInt()}", c.brightness, -0.5f..0.5f) { v ->
         onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(brightness = v)) }
     }
     V2LabeledSlider("Contrast", "${(c.contrast * 100).roundToInt()}", c.contrast, -0.5f..0.8f) { v ->
         onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(contrast = v)) }
     }
-    V2LabeledSlider("Saturație", "${(c.saturation * 100).roundToInt()}", c.saturation, -1f..1f) { v ->
+    V2LabeledSlider("Saturation", "${(c.saturation * 100).roundToInt()}", c.saturation, -1f..1f) { v ->
         onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(saturation = v)) }
     }
-    V2LabeledSlider("Temperatură", "${(c.temperature * 100).roundToInt()}", c.temperature, -1f..1f) { v ->
+    V2LabeledSlider("Temperature", "${(c.temperature * 100).roundToInt()}", c.temperature, -1f..1f) { v ->
         onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(temperature = v)) }
     }
     V2LabeledSlider("Tint", "${(c.tint * 100).roundToInt()}", c.tint, -1f..1f) { v ->
@@ -1119,7 +1214,7 @@ fun ColorAdjustContent(
         onClick = { onUpdateProject { it.copy(colorAdjustments = it.colorAdjustments.copy(preset = ColorFilterPreset.NATURAL, brightness = 0f, contrast = 0f, saturation = 0f, temperature = 0f, tint = 0f, vignette = 0f, sharpness = 0f, fade = 0f)) } },
         shape = CircleShape,
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Resetează culoarea") }
+    ) { Text("Reset color") }
 }
 
 // =====================================================================
@@ -1137,13 +1232,13 @@ fun LutEffectsContent(
     V2SheetHeader(
         icon = Icons.Rounded.FilterVintage,
         title = "LUT & Efecte Vizuale",
-        subtitle = "Suport .cube local, efecte offline și Split Before/After"
+        subtitle = "Local .cube LUTs, visual effects & Split Before/After"
     )
 
     FilledTonalButton(onClick = onPickCubeLut, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (c.lutName != null) "LUT: ${c.lutName}" else "Importă fișier .cube LUT")
+        Text(if (c.lutName != null) "LUT: ${c.lutName}" else "Import .cube LUT file")
     }
 
     if (c.lutPath != null) {
@@ -1196,11 +1291,11 @@ fun MaskContent(
     V2SheetHeader(
         icon = Icons.Rounded.Layers,
         title = "Decupaj / Mask",
-        subtitle = "Mască dreptunghi, cerc sau oval feather cu invertire"
+        subtitle = "Rectangle, circle, or feather oval mask with invert"
     )
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Activează masca", style = MaterialTheme.typography.bodyMedium)
+        Text("Enable mask", style = MaterialTheme.typography.bodyMedium)
         Switch(
             checked = mask.enabled,
             onCheckedChange = { onUpdateProject { p -> p.copy(maskSettings = p.maskSettings.copy(enabled = it)) } }
@@ -1218,10 +1313,10 @@ fun MaskContent(
         }
     }
 
-    V2LabeledSlider("Lățime", "${(mask.width * 100).roundToInt()}%", mask.width, 0.2f..1.0f) { v ->
+    V2LabeledSlider("Width", "${(mask.width * 100).roundToInt()}%", mask.width, 0.2f..1.0f) { v ->
         onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(width = v)) }
     }
-    V2LabeledSlider("Înălțime", "${(mask.height * 100).roundToInt()}%", mask.height, 0.2f..1.0f) { v ->
+    V2LabeledSlider("Height", "${(mask.height * 100).roundToInt()}%", mask.height, 0.2f..1.0f) { v ->
         onUpdateProject { it.copy(maskSettings = it.maskSettings.copy(height = v)) }
     }
     V2LabeledSlider("Feather (margini)", "${(mask.feather * 100).roundToInt()}%", mask.feather, 0f..0.6f) { v ->
@@ -1229,7 +1324,7 @@ fun MaskContent(
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Invertește masca", style = MaterialTheme.typography.bodyMedium)
+        Text("Invert mask", style = MaterialTheme.typography.bodyMedium)
         Switch(
             checked = mask.invert,
             onCheckedChange = { onUpdateProject { p -> p.copy(maskSettings = p.maskSettings.copy(invert = it)) } }
@@ -1253,16 +1348,16 @@ fun MediaInfoContent(
     V2SheetHeader(
         icon = Icons.Rounded.Info,
         title = "Info / Debug Media",
-        subtitle = "Diagnostic sursă, compatibilitate encoder și spațiu stocare"
+        subtitle = "Source diagnostics, encoder support & storage space"
     )
 
     V2InfoCard {
-        InfoRow("Rezoluție sursă", "${project.width} × ${project.height} (${project.resolutionLabel})")
-        InfoRow("FPS sursă", String.format("%.1f fps", project.sourceFps))
-        InfoRow("Codec sursă", project.sourceCodec)
-        InfoRow("Durată totală", formatDuration(project.durationMs))
-        InfoRow("Mărime fișier", formatFileSizeMb(project.sizeBytes))
-        InfoRow("Spațiu liber", "${caps.freeStorageMb} MB")
+        InfoRow("Source resolution", "${project.width} × ${project.height} (${project.resolutionLabel})")
+        InfoRow("Source FPS", String.format("%.1f fps", project.sourceFps))
+        InfoRow("Source codec", project.sourceCodec)
+        InfoRow("Total duration", formatDuration(project.durationMs))
+        InfoRow("File size", formatFileSizeMb(project.sizeBytes))
+        InfoRow("Free storage", "${caps.freeStorageMb} MB")
         InfoRow("Encodere hardware", buildString {
             if (caps.supportsH264) append("H.264 ")
             if (caps.supportsHevc) append("HEVC ")
@@ -1274,7 +1369,7 @@ fun MediaInfoContent(
         V2InfoCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text("Spațiu liber scăzut (< 500 MB). Eliberează memorie înainte de export 4K.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("Low free storage (< 500 MB). Free up space before 4K export.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -1286,7 +1381,7 @@ fun MediaInfoContent(
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Istoric exporturi (${exportHistory.size})", style = MaterialTheme.typography.labelLarge)
                 }
-                TextButton(onClick = onClearHistory) { Text("Golește") }
+                TextButton(onClick = onClearHistory) { Text("Clear") }
             }
             exportHistory.take(5).forEach { entry ->
                 val actualMb = entry.finalSizeBytes / (1024.0 * 1024.0)

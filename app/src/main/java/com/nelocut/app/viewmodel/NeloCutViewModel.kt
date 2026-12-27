@@ -17,6 +17,7 @@ import com.nelocut.app.model.ExportHistoryEntry
 import com.nelocut.app.model.Keyframe
 import com.nelocut.app.model.KeyframeInterpolation
 import com.nelocut.app.model.KeyframeProperty
+import com.nelocut.app.model.ReframeRatio
 import com.nelocut.app.model.TimelineClip
 import com.nelocut.app.model.TimelineMarker
 import com.nelocut.app.model.VideoProject
@@ -33,6 +34,8 @@ data class NeloCutUiState(
     val projects: List<VideoProject> = emptyList(),
     val exportHistory: List<ExportHistoryEntry> = emptyList(),
     val recoverableDraftId: String? = null,
+    val onboardingCompleted: Boolean = false,
+    val preferredAspectRatio: ReframeRatio = ReframeRatio.ORIGINAL,
     val isImporting: Boolean = false,
     val isAnalyzingAudio: Boolean = false,
     val audioAnalysisProgress: Float = 0f,
@@ -64,11 +67,24 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
             NeloCutUiState(
                 projects = loaded,
                 exportHistory = repository.loadExportHistory(),
-                recoverableDraftId = lastDraft
+                recoverableDraftId = lastDraft,
+                onboardingCompleted = repository.isOnboardingCompleted(),
+                preferredAspectRatio = repository.getPreferredAspectRatio()
             )
         }
     )
     val uiState: StateFlow<NeloCutUiState> = _uiState.asStateFlow()
+
+    fun completeOnboarding(preferredRatio: ReframeRatio) {
+        repository.setPreferredAspectRatio(preferredRatio)
+        repository.setOnboardingCompleted(true)
+        _uiState.update {
+            it.copy(
+                onboardingCompleted = true,
+                preferredAspectRatio = preferredRatio
+            )
+        }
+    }
 
     fun hasCachedAudio(projectId: String): Boolean = audioCache.containsKey(projectId)
 
@@ -96,11 +112,65 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isImporting = true) }
-            val newProject = VideoMetadataHelper.createProjectFromUri(context, uri)
+            val rawProject = VideoMetadataHelper.createProjectFromUri(context, uri)
+            val preferred = _uiState.value.preferredAspectRatio
+            val initialClip = TimelineClip(
+                id = "${rawProject.id}_c0",
+                startMs = 0L,
+                endMs = rawProject.durationMs.coerceAtLeast(1000L),
+                sourceStartMs = 0L,
+                sourceEndMs = rawProject.durationMs.coerceAtLeast(1000L),
+                sourceUri = rawProject.videoUri
+            )
+            val newProject = rawProject.copy(
+                reframeRatio = preferred,
+                clips = listOf(initialClip),
+                selectedClipId = initialClip.id
+            )
             val updated = listOf(newProject) + _uiState.value.projects
             repository.saveProjects(updated)
             _uiState.update { it.copy(projects = updated, isImporting = false) }
             onImported(newProject.id)
+        }
+    }
+
+    fun appendVideoClip(projectId: String, uri: Uri, onComplete: (Boolean) -> Unit = {}) {
+        val context = getApplication<Application>()
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        viewModelScope.launch {
+            val extra = VideoMetadataHelper.createProjectFromUri(context, uri)
+            val extraDur = extra.durationMs.coerceAtLeast(1000L)
+            val project = _uiState.value.projects.firstOrNull { it.id == projectId }
+            if (project == null) {
+                onComplete(false)
+                return@launch
+            }
+            val baseClips = recompactClips(project.effectiveClips, project.videoUri)
+            val newStart = baseClips.lastOrNull()?.endMs ?: 0L
+            val newClip = TimelineClip(
+                id = UUID.randomUUID().toString(),
+                startMs = newStart,
+                endMs = newStart + extraDur,
+                sourceStartMs = 0L,
+                sourceEndMs = extraDur,
+                sourceUri = extra.videoUri
+            )
+            val combined = recompactClips(baseClips + newClip, project.videoUri)
+            val totalDur = combined.lastOrNull()?.endMs ?: project.durationMs
+            updateProject(projectId) {
+                it.copy(
+                    clips = combined,
+                    selectedClipId = newClip.id,
+                    durationMs = maxOf(it.durationMs, totalDur),
+                    trimEndMs = maxOf(it.trimEndMs, totalDur)
+                )
+            }
+            onComplete(true)
         }
     }
 
@@ -192,7 +262,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
         val target = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return
         val copy = target.copy(
             id = UUID.randomUUID().toString(),
-            title = "${target.title} (Copie)",
+            title = "${target.title} (Copy)",
             lastEditedMillis = System.currentTimeMillis(),
             isDraft = true
         )
@@ -212,16 +282,38 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(projects = updated) }
     }
 
-    // ---- v2.0 Advanced Timeline Actions (Split, Duplicate, Delete, Freeze, Reverse, Markers, Keyframes) ----
+    // ---- v3.0 Real Multi-Track Timeline Actions (Split, Delete, Append, Trim, Freeze, Reverse, Markers, Keyframes) ----
+
+    private fun recompactClips(clips: List<TimelineClip>, fallbackUri: String): List<TimelineClip> {
+        var cursor = 0L
+        return clips.map { clip ->
+            val dur = if (clip.isFreezeFrame) {
+                clip.freezeDurationMs.coerceAtLeast(500L)
+            } else {
+                clip.sourceDurationMs.coerceAtLeast(clip.durationMs).coerceAtLeast(250L)
+            }
+            val updated = clip.copy(
+                startMs = cursor,
+                endMs = cursor + dur,
+                sourceUri = clip.sourceUri ?: fallbackUri
+            )
+            cursor += dur
+            updated
+        }
+    }
 
     fun splitClipAt(projectId: String, positionMs: Long): Boolean {
         val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return false
-        val clips = project.effectiveClips
-        val idx = clips.indexOfFirst { positionMs > it.startMs + 200L && positionMs < it.endMs - 200L }
+        val clips = recompactClips(project.effectiveClips, project.videoUri)
+        val idx = clips.indexOfFirst {
+            !it.isFreezeFrame && positionMs > it.startMs + 200L && positionMs < it.endMs - 200L
+        }
         if (idx < 0) return false
         val target = clips[idx]
         val offsetInClip = positionMs - target.startMs
-        val sourceSplit = (target.sourceStartMs + offsetInClip).coerceIn(target.sourceStartMs + 100L, target.sourceEndMs - 100L)
+        val sourceSplit = (target.sourceStartMs + offsetInClip)
+            .coerceIn(target.sourceStartMs + 150L, target.sourceEndMs - 150L)
+
         val firstHalf = target.copy(
             endMs = positionMs,
             sourceEndMs = sourceSplit
@@ -232,65 +324,128 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
             sourceStartMs = sourceSplit,
             keyframes = emptyList()
         )
-        val newClips = clips.toMutableList().apply {
-            removeAt(idx)
-            add(idx, firstHalf)
-            add(idx + 1, secondHalf)
-        }
+        val newClips = recompactClips(
+            clips.toMutableList().apply {
+                removeAt(idx)
+                add(idx, firstHalf)
+                add(idx + 1, secondHalf)
+            },
+            project.videoUri
+        )
+        val newEnd = newClips.lastOrNull()?.endMs ?: project.trimEndMs
         updateProject(projectId) {
-            it.copy(clips = newClips, selectedClipId = secondHalf.id)
+            it.copy(
+                clips = newClips,
+                selectedClipId = secondHalf.id,
+                trimStartMs = 0L,
+                trimEndMs = newEnd
+            )
         }
         return true
     }
 
     fun duplicateSelectedClip(projectId: String, clipId: String?): Boolean {
         val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return false
-        val clips = project.effectiveClips
+        val clips = recompactClips(project.effectiveClips, project.videoUri)
         val idx = clips.indexOfFirst { it.id == clipId }.takeIf { it >= 0 } ?: clips.lastIndex
         if (idx < 0) return false
         val target = clips[idx]
         val dup = target.copy(
-            id = UUID.randomUUID().toString(),
-            startMs = target.endMs,
-            endMs = target.endMs + target.durationMs
+            id = UUID.randomUUID().toString()
         )
-        val newClips = clips.toMutableList().apply { add(idx + 1, dup) }
-        updateProject(projectId) { it.copy(clips = newClips, selectedClipId = dup.id) }
+        val newClips = recompactClips(
+            clips.toMutableList().apply { add(idx + 1, dup) },
+            project.videoUri
+        )
+        val newEnd = newClips.lastOrNull()?.endMs ?: project.trimEndMs
+        updateProject(projectId) {
+            it.copy(
+                clips = newClips,
+                selectedClipId = dup.id,
+                trimStartMs = 0L,
+                trimEndMs = newEnd
+            )
+        }
         return true
     }
 
     fun deleteClip(projectId: String, clipId: String?): Boolean {
         val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return false
-        val clips = project.effectiveClips
+        val clips = recompactClips(project.effectiveClips, project.videoUri)
         if (clips.size <= 1) return false
-        val targetId = clipId ?: clips.last().id
-        val newClips = clips.filterNot { it.id == targetId }
-        if (newClips.isEmpty()) return false
+        val targetId = clipId ?: project.selectedClipId ?: clips.last().id
+        val remaining = clips.filterNot { it.id == targetId }
+        if (remaining.isEmpty() || remaining.size == clips.size) return false
+        val compacted = recompactClips(remaining, project.videoUri)
+        val newTotal = compacted.lastOrNull()?.endMs ?: 1000L
         updateProject(projectId) {
-            it.copy(clips = newClips, selectedClipId = newClips.first().id)
+            it.copy(
+                clips = compacted,
+                selectedClipId = compacted.first().id,
+                trimStartMs = 0L,
+                trimEndMs = newTotal
+            )
         }
         return true
     }
 
+    fun trimClip(projectId: String, clipId: String, newStartDeltaMs: Long, newEndDeltaMs: Long) {
+        val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return
+        val clips = recompactClips(project.effectiveClips, project.videoUri)
+        val modified = clips.map { clip ->
+            if (clip.id == clipId && !clip.isFreezeFrame) {
+                val maxSourceEnd = maxOf(clip.sourceEndMs, project.durationMs)
+                val nextSrcStart = (clip.sourceStartMs + newStartDeltaMs)
+                    .coerceIn(0L, (clip.sourceEndMs - 400L).coerceAtLeast(0L))
+                val nextSrcEnd = (clip.sourceEndMs + newEndDeltaMs)
+                    .coerceIn(nextSrcStart + 400L, maxSourceEnd.coerceAtLeast(nextSrcStart + 400L))
+                clip.copy(
+                    sourceStartMs = nextSrcStart,
+                    sourceEndMs = nextSrcEnd
+                )
+            } else {
+                clip
+            }
+        }
+        val compacted = recompactClips(modified, project.videoUri)
+        val newTotal = compacted.lastOrNull()?.endMs ?: project.trimEndMs
+        updateProject(projectId, recordUndo = false) {
+            it.copy(
+                clips = compacted,
+                trimStartMs = 0L,
+                trimEndMs = newTotal
+            )
+        }
+    }
+
     fun insertFreezeFrame(projectId: String, positionMs: Long, durationMs: Long = 2000L): Boolean {
         val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return false
-        val clips = project.effectiveClips
+        val clips = recompactClips(project.effectiveClips, project.videoUri)
         val idx = clips.indexOfFirst { positionMs in it.startMs..it.endMs }.takeIf { it >= 0 } ?: 0
         val clampedDur = durationMs.coerceIn(1000L, 5000L)
+        val refClip = clips[idx]
+        val freezeAt = (refClip.sourceStartMs + (positionMs - refClip.startMs)).coerceAtLeast(0L)
         val freezeClip = TimelineClip(
             id = UUID.randomUUID().toString(),
             startMs = positionMs,
             endMs = positionMs + clampedDur,
-            sourceStartMs = positionMs,
-            sourceEndMs = positionMs + 250L,
+            sourceStartMs = freezeAt,
+            sourceEndMs = freezeAt + 250L,
+            sourceUri = refClip.sourceUri ?: project.videoUri,
             isFreezeFrame = true,
             freezeDurationMs = clampedDur,
-            freezeAtSourceMs = positionMs
+            freezeAtSourceMs = freezeAt
         )
-        val newClips = clips.toMutableList().apply {
-            add((idx + 1).coerceAtMost(size), freezeClip)
+        val newClips = recompactClips(
+            clips.toMutableList().apply {
+                add((idx + 1).coerceAtMost(size), freezeClip)
+            },
+            project.videoUri
+        )
+        val newTotal = newClips.lastOrNull()?.endMs ?: project.trimEndMs
+        updateProject(projectId) {
+            it.copy(clips = newClips, selectedClipId = freezeClip.id, trimEndMs = newTotal)
         }
-        updateProject(projectId) { it.copy(clips = newClips, selectedClipId = freezeClip.id) }
         return true
     }
 
@@ -314,7 +469,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
     fun addMarker(projectId: String, timeMs: Long, note: String) {
         val marker = TimelineMarker(
             timeMs = timeMs.coerceAtLeast(0L),
-            note = note.trim().ifBlank { "Marcaj" }
+            note = note.trim().ifBlank { "Marker" }
         )
         updateProject(projectId) { it.copy(markers = (it.markers + marker).sortedBy { m -> m.timeMs }) }
     }
@@ -371,7 +526,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isAnalyzingAudio = true,
                     audioAnalysisProgress = 0f,
-                    audioAnalysisMessage = "Decodare PCM și analiză RMS (50 ms)…"
+                    audioAnalysisMessage = "Decoding PCM and running RMS analysis (50 ms)…"
                 )
             }
             try {
@@ -389,7 +544,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                         it.copy(
                             isAnalyzingAudio = false,
                             audioAnalysisProgress = 0f,
-                            audioAnalysisMessage = "Clipul nu conține o pistă audio analizabilă."
+                            audioAnalysisMessage = "This clip does not contain an analyzable audio track."
                         )
                     }
                     return@launch
@@ -405,23 +560,23 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                         ?: maxOf(project.durationMs, analysis.durationMs)
                 )
 
-                // Also add smart auto-markers for detected silences
                 val autoMarkers = detection.silenceSegments.take(15).mapIndexed { idx, s ->
-                    TimelineMarker(timeMs = s.startMs, note = "Pauză ${idx + 1}")
+                    TimelineMarker(timeMs = s.startMs, note = "Pause ${idx + 1}")
                 }
 
                 updateProject(projectId = projectId) {
                     it.copy(
                         silenceSegments = detection.silenceSegments,
                         keepSegments = if (it.cleanCutEnabled) detection.keepSegments else it.keepSegments,
-                        markers = (it.markers.filterNot { m -> m.note.startsWith("Pauză ") } + autoMarkers).sortedBy { m -> m.timeMs }
+                        markers = (it.markers.filterNot { m -> m.note.startsWith("Pause ") || m.note.startsWith("Pauză ") } + autoMarkers)
+                            .sortedBy { m -> m.timeMs }
                     )
                 }
 
                 val message = if (detection.silenceSegments.isEmpty()) {
-                    "Nu s-au detectat pauze mai lungi de ${String.format("%.1f", project.minPauseSec)}s."
+                    "No pauses longer than ${String.format("%.1f", project.minPauseSec)}s detected."
                 } else {
-                    "${detection.silenceSegments.size} pauze detectate (−${String.format("%.1f", detection.removedDurationMs / 1000f)}s)"
+                    "${detection.silenceSegments.size} pauses detected (−${String.format("%.1f", detection.removedDurationMs / 1000f)}s)"
                 }
 
                 _uiState.update {
@@ -437,7 +592,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAnalyzingAudio = false,
-                        audioAnalysisMessage = "Eroare analiză audio: ${e.localizedMessage ?: "format nesuportat"}"
+                        audioAnalysisMessage = "Audio analysis error: ${e.localizedMessage ?: "unsupported format"}"
                     )
                 }
             }
@@ -530,7 +685,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isAnalyzingFaces = true,
                     faceAnalysisProgress = 0f,
-                    faceAnalysisMessage = "Scanare fețe offline (ML Kit)…"
+                    faceAnalysisMessage = "Scanning faces offline (ML Kit)…"
                 )
             }
             try {
@@ -550,9 +705,9 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 val msg = if (totalFacesMax > 0) {
-                    "Detectate până la $totalFacesMax fețe ($framesWithFaces/${keyframes.size} cadre)."
+                    "Detected up to $totalFacesMax faces ($framesWithFaces/${keyframes.size} frames)."
                 } else {
-                    "Nu au fost detectate fețe în clip."
+                    "No faces detected in this clip."
                 }
                 _uiState.update {
                     it.copy(
@@ -568,21 +723,21 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAnalyzingFaces = false,
-                        faceAnalysisMessage = "Eroare ML Kit: ${e.localizedMessage ?: "necunoscută"}"
+                        faceAnalysisMessage = "ML Kit error: ${e.localizedMessage ?: "unknown"}"
                     )
                 }
             }
         }
     }
 
-    // ---- Export MB (Offline Media3 Transformer + Clean Metadata + MediaStore + History) ----
+    // ---- Export MB (Local Media3 Transformer + Clean Metadata + MediaStore + History) ----
 
     fun startExport(projectId: String) {
         val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return
         exportJob?.cancel()
         exportJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(exportStatus = ExportStatus.Running(0.02f, "Inițializare export offline…"))
+                it.copy(exportStatus = ExportStatus.Running(0.02f, "Initializing export…"))
             }
             try {
                 val est = ExportBitrateCalculator.calculate(
@@ -622,7 +777,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         exportStatus = ExportStatus.Error(
-                            e.localizedMessage ?: "Exportul video a eșuat."
+                            e.localizedMessage ?: "Video export failed."
                         )
                     )
                 }

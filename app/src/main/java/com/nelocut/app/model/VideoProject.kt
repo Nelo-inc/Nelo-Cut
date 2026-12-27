@@ -9,29 +9,32 @@ enum class StudioTool(val label: String) {
     CLEAN_CUT("Clean Cut"),
     AUTO_BLUR("Auto-Blur"),
     AUTO_REFRAME("Auto-Reframe"),
+    // v3.0 Core Editing & Overlay
+    SPLIT("Split"),
+    DELETE("Delete"),
+    OVERLAY("Overlay"),
     // v2.0 Advanced Timeline
-    SPLIT("Împarte"),
-    SPEED("Viteză"),
-    TRANSFORM("Transformă"),
+    SPEED("Speed"),
+    TRANSFORM("Transform"),
     FREEZE("Freeze"),
     REVERSE("Reverse"),
     // v2.0 Keyframes & Transitions
     KEYFRAMES("Keyframes"),
-    TRANSITIONS("Tranziții"),
+    TRANSITIONS("Transitions"),
     // v2.0 Text, Subtitles & Stickers
     TEXT("Text"),
-    SUBTITLES("Subtitrări"),
-    STICKERS("Stickere"),
+    SUBTITLES("Subtitles"),
+    STICKERS("Stickers"),
     // v2.0 Audio, Voiceover & Mastering
     AUDIO("Audio"),
     VOICEOVER("Voiceover"),
-    AUDIO_CLEAN("Curăță Audio"),
+    AUDIO_CLEAN("Audio Clean"),
     // v2.0 Color, LUT & Effects
-    ADJUST("Ajustări"),
-    LUT_EFFECTS("LUT/Efecte"),
+    ADJUST("Adjust"),
+    LUT_EFFECTS("LUT/Effects"),
     // v2.0 Mask & Media Diagnostics
     MASK("Mask"),
-    INFO("Info Media")
+    INFO("Media Info")
 }
 
 enum class ReframeRatio(val label: String, val ratio: Float?) {
@@ -44,7 +47,7 @@ enum class ReframeRatio(val label: String, val ratio: Float?) {
 }
 
 enum class ExportPreset(val label: String) {
-    CUSTOM_MB("Țintă MB"),
+    CUSTOM_MB("Target MB"),
     WHATSAPP_STATUS("WhatsApp Status"),
     INSTAGRAM_REELS("Instagram Reels 1080p 60fps"),
     ARCHIVE_HEVC("Archive H.265 (HEVC)")
@@ -141,7 +144,7 @@ data class VideoProject(
     val exportPreset: ExportPreset = ExportPreset.CUSTOM_MB,
     val exportTargetMb: Int = 25,
     val exportCodec: String = "H.264",
-    val exportQuality: String = "Echilibrat",
+    val exportQuality: String = "Balanced",
     val exportMaxHeight: Int? = null,
     val exportTargetFps: Int? = null,
     val exportStripMetadata: Boolean = true,
@@ -151,16 +154,18 @@ data class VideoProject(
     val silenceSegments: List<TimeRangeMs> = emptyList(),
     val keepSegments: List<TimeRangeMs> = emptyList(),
     val autoBlurEnabled: Boolean = false,
-    val blurTarget: String = "Fețe",
+    val blurTarget: String = "Faces",
     val blurIntensity: Float = 0.65f,
     val blurStyle: String = "Gaussian",
     val reframeRatio: ReframeRatio = ReframeRatio.ORIGINAL,
-    val reframeTracking: String = "Subiect",
+    val reframeTracking: String = "Subject",
     val faceTrackFrames: List<FaceTrackFrame> = emptyList(),
     // v2.0 Multi-track timeline, keyframes & transitions
     val clips: List<TimelineClip> = emptyList(),
     val selectedClipId: String? = null,
     val markers: List<TimelineMarker> = emptyList(),
+    // v3.0 Overlay / PiP tracks
+    val overlays: List<OverlayItem> = emptyList(),
     // v2.0 Text, subtitles & stickers/watermark
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val subtitles: List<SubtitleCue> = emptyList(),
@@ -179,7 +184,7 @@ data class VideoProject(
     val speedRampPreset: SpeedRampPreset = SpeedRampPreset.NONE,
     val colorAdjustments: ColorAdjustments = ColorAdjustments(),
     // v2.0 Extended AI blur & mask
-    val blurMode: String = "Fețe",
+    val blurMode: String = "Faces",
     val manualBlurRegions: List<ManualBlurRegion> = emptyList(),
     val maskSettings: MaskSettings = MaskSettings(),
     // v2.0 Extended export & diagnostics
@@ -210,10 +215,11 @@ data class VideoProject(
             listOf(
                 TimelineClip(
                     id = "${id}_main",
-                    startMs = trimStartMs,
-                    endMs = end,
+                    startMs = 0L,
+                    endMs = (end - trimStartMs).coerceAtLeast(100L),
                     sourceStartMs = trimStartMs,
                     sourceEndMs = end,
+                    sourceUri = videoUri,
                     speed = playbackSpeed,
                     speedRampPreset = speedRampPreset
                 )
@@ -224,7 +230,7 @@ data class VideoProject(
         get() = if (clips.isNotEmpty()) {
             clips.sumOf { clip ->
                 if (clip.isFreezeFrame) clip.freezeDurationMs.coerceAtLeast(500L)
-                else (clip.durationMs / clip.speed.coerceIn(0.25f, 4f)).toLong()
+                else (clip.sourceDurationMs.coerceAtLeast(clip.durationMs) / clip.speed.coerceIn(0.25f, 4f)).toLong()
             }.coerceAtLeast(0L)
         } else if (cleanCutEnabled && keepSegments.isNotEmpty()) {
             (keepSegments.sumOf { it.durationMs } / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(0L)
@@ -237,6 +243,7 @@ data class VideoProject(
 
     val hasAnyActiveTool: Boolean
         get() = cleanCutEnabled || autoBlurEnabled || reframeRatio != ReframeRatio.ORIGINAL ||
+            overlays.isNotEmpty() ||
             textOverlays.isNotEmpty() || subtitles.isNotEmpty() || stickers.isNotEmpty() ||
             audioTracks.isNotEmpty() || colorAdjustments.hasActiveAdjustments ||
             maskSettings.enabled || rotationDeg != 0 || flipHorizontal || flipVertical ||

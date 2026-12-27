@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -117,6 +118,7 @@ fun StudioToolBottomSheet(
     onStopVoiceover: () -> Unit = {},
     onCancelVoiceover: () -> Unit = {},
     onPickCubeLut: () -> Unit = {},
+    onPickOverlayMedia: () -> Unit = {},
     onClearExportHistory: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -170,17 +172,17 @@ fun StudioToolBottomSheet(
                         val applied = onApplyJumpCuts()
                         if (applied) {
                             onActionFeedback(
-                                "Clean Cut aplicat: −${String.format("%.1f", project.totalCutSilenceMs / 1000f)}s tăiate din timeline"
+                                "Clean Cut applied: −${String.format("%.1f", project.totalCutSilenceMs / 1000f)}s removed from timeline"
                             )
                             onDismiss()
                         } else {
-                            onActionFeedback("Analizează audio sau ajustează pragul pentru a detecta pauze.")
+                            onActionFeedback("Analyze audio or adjust the threshold to detect pauses.")
                         }
                     },
                     onReset = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onResetCleanCut()
-                        onActionFeedback("Tăierile Clean Cut au fost resetate.")
+                        onActionFeedback("Clean Cut edits have been reset.")
                     }
                 )
 
@@ -220,7 +222,7 @@ fun StudioToolBottomSheet(
                     onConfirm = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onActionFeedback(
-                            "Încadrare aplicată: ${project.reframeRatio.label} (${project.reframeTracking})"
+                            "Reframe applied: ${project.reframeRatio.label} (${project.reframeTracking})"
                         )
                         onDismiss()
                     }
@@ -230,7 +232,7 @@ fun StudioToolBottomSheet(
                     project = project,
                     onUpdateProject = onUpdateProject,
                     onConfirm = {
-                        onActionFeedback("Viteză aplicată: ${String.format("%.2f×", project.playbackSpeed)} (${project.speedRampPreset.label})")
+                        onActionFeedback("Speed applied: ${String.format("%.2f×", project.playbackSpeed)} (${project.speedRampPreset.label})")
                         onDismiss()
                     }
                 )
@@ -239,7 +241,7 @@ fun StudioToolBottomSheet(
                     project = project,
                     onUpdateProject = onUpdateProject,
                     onConfirm = {
-                        onActionFeedback("Transformare aplicată (${project.rotationDeg}° · ${project.reframeRatio.label})")
+                        onActionFeedback("Transform applied (${project.rotationDeg}° · ${project.reframeRatio.label})")
                         onDismiss()
                     }
                 )
@@ -264,7 +266,7 @@ fun StudioToolBottomSheet(
                     project = project,
                     onUpdateProject = onUpdateProject,
                     onConfirm = {
-                        onActionFeedback("Tranziția a fost salvată.")
+                        onActionFeedback("Transition saved.")
                         onDismiss()
                     }
                 )
@@ -272,7 +274,8 @@ fun StudioToolBottomSheet(
                 StudioTool.TEXT -> TextOverlayContent(
                     project = project,
                     currentPositionMs = currentPositionMs,
-                    onUpdateProject = onUpdateProject
+                    onUpdateProject = onUpdateProject,
+                    onActionFeedback = onActionFeedback
                 )
 
                 StudioTool.SUBTITLES -> SubtitlesContent(
@@ -288,14 +291,16 @@ fun StudioToolBottomSheet(
                     project = project,
                     currentPositionMs = currentPositionMs,
                     onPickLogoImage = onPickLogoImage,
-                    onUpdateProject = onUpdateProject
+                    onUpdateProject = onUpdateProject,
+                    onActionFeedback = onActionFeedback
                 )
 
                 StudioTool.AUDIO -> AudioMixContent(
                     project = project,
                     onPickBackgroundMusic = onPickBackgroundMusic,
                     onPickSfx = onPickSfx,
-                    onUpdateProject = onUpdateProject
+                    onUpdateProject = onUpdateProject,
+                    onActionFeedback = onActionFeedback
                 )
 
                 StudioTool.VOICEOVER -> VoiceoverContent(
@@ -410,12 +415,12 @@ private fun ExportMbContent(
     SheetHeader(
         icon = Icons.Rounded.Compress,
         title = "Export MB",
-        subtitle = "Media3 Transformer offline · fără watermark"
+        subtitle = "Local Media3 Transformer · no watermark"
     )
 
     // Quick target MB FilterChips
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Țintă rapidă dimensiune", style = MaterialTheme.typography.labelLarge)
+        Text("Quick size target", style = MaterialTheme.typography.labelLarge)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -478,7 +483,7 @@ private fun ExportMbContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Limită fișier",
+                    text = "File size limit",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -519,7 +524,7 @@ private fun ExportMbContent(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Audio: ${estimate.audioBitrateKbps} kbps · -5% marjă",
+                    text = "Audio: ${estimate.audioBitrateKbps} kbps · -5% margin",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -558,7 +563,7 @@ private fun ExportMbContent(
         PresetActionRow(
             icon = Icons.Rounded.HighQuality,
             title = "Instagram Reels 1080p 60fps",
-            subtitle = "1080×1920 · 60 fps · H.264 · claritate maximă",
+            subtitle = "1080×1920 · 60 fps · H.264 · max clarity",
             selected = project.exportPreset == ExportPreset.INSTAGRAM_REELS,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -578,7 +583,7 @@ private fun ExportMbContent(
         PresetActionRow(
             icon = Icons.Rounded.SaveAlt,
             title = "Archive H.265 (HEVC)",
-            subtitle = "H.265 eficient · rezoluție originală · fișier compact",
+            subtitle = "Efficient H.265 · original resolution · compact file",
             selected = project.exportPreset == ExportPreset.ARCHIVE_HEVC,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -614,12 +619,12 @@ private fun ExportMbContent(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Șterge metadatele EXIF / GPS / Dispozitiv",
+                    text = "Strip EXIF / GPS / Device metadata",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Clean Export salvează doar stream-ul video/audio în Galerie",
+                    text = "Clean Export saves only clean video/audio streams to Gallery",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -689,7 +694,7 @@ private fun ExportMbContent(
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Anulează")
+                        Text("Cancel")
                     }
                 }
             }
@@ -713,11 +718,11 @@ private fun ExportMbContent(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Salvat în Galerie (Movies/NeloCut)",
+                            text = "Saved to Gallery (Movies/NeloCut)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
-                        val privacyNote = if (exportStatus.metadataStripped) " · Metadate curățate" else ""
+                        val privacyNote = if (exportStatus.metadataStripped) " · Metadata stripped" else ""
                         Text(
                             text = "${formatFileSizeMb(exportStatus.finalSizeBytes)}$privacyNote",
                             style = MaterialTheme.typography.bodySmall,
@@ -735,7 +740,7 @@ private fun ExportMbContent(
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Exportă din nou")
+                Text("Export again")
             }
         }
 
@@ -769,7 +774,7 @@ private fun ExportMbContent(
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                Text("Reîncearcă exportul")
+                Text("Retry export")
             }
         }
 
@@ -784,7 +789,7 @@ private fun ExportMbContent(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Rezoluție & FPS export", style = MaterialTheme.typography.labelLarge)
+                    Text("Export Resolution & FPS", style = MaterialTheme.typography.labelLarge)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -866,7 +871,7 @@ private fun ExportMbContent(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Exportă offline (${project.exportCodec} · ≤ ${project.exportTargetMb} MB)",
+                    text = "Export Video (${project.exportCodec} · ≤ ${project.exportTargetMb} MB)",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
@@ -977,7 +982,7 @@ private fun CleanCutContent(
     SheetHeader(
         icon = Icons.Rounded.ContentCut,
         title = "Clean Cut",
-        subtitle = "Detectare pauze RMS (50 ms) 100% locală"
+        subtitle = "Local RMS silence detection (50 ms)"
     )
 
     // Analyze button + live progress
@@ -997,11 +1002,11 @@ private fun CleanCutContent(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             if (isAnalyzingAudio) {
-                "Se analizează pista audio… ${(audioAnalysisProgress * 100).roundToInt()}%"
+                "Analyzing audio track… ${(audioAnalysisProgress * 100).roundToInt()}%"
             } else if (hasCachedAudio) {
-                "Reanalizează pista audio"
+                "Re-analyze audio track"
             } else {
-                "Analizează audio local"
+                "Analyze audio"
             }
         )
     }
@@ -1039,7 +1044,7 @@ private fun CleanCutContent(
                     text = if (pauseCount > 0) {
                         "$pauseCount pauze detectate"
                     } else {
-                        audioAnalysisMessage ?: "Apasă Analizează audio pentru detectare"
+                        audioAnalysisMessage ?: "Tap Analyze audio to detect silent pauses"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1048,7 +1053,7 @@ private fun CleanCutContent(
                     val remaining = ((project.effectiveTrimEndMs - project.trimStartMs - project.totalCutSilenceMs)
                         .coerceAtLeast(0L))
                     Text(
-                        text = "Durată după tăiere: ${formatPreciseTime(remaining)}",
+                        text = "Duration after cuts: ${formatPreciseTime(remaining)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1077,7 +1082,7 @@ private fun CleanCutContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Prag de liniște", style = MaterialTheme.typography.labelLarge)
+            Text("Silence threshold", style = MaterialTheme.typography.labelLarge)
             Text(
                 text = "${project.silenceThresholdDb.roundToInt()} dB",
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -1099,7 +1104,7 @@ private fun CleanCutContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Durată minimă pauză", style = MaterialTheme.typography.labelLarge)
+            Text("Minimum pause duration", style = MaterialTheme.typography.labelLarge)
             Text(
                 text = "${String.format("%.1f", project.minPauseSec)} s",
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -1125,7 +1130,7 @@ private fun CleanCutContent(
                 onClick = onReset,
                 shape = CircleShape
             ) {
-                Text("Resetează")
+                Text("Reset")
             }
         }
         Button(
@@ -1187,11 +1192,11 @@ private fun AutoBlurContent(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             if (isAnalyzingFaces) {
-                "Scanare fețe offline… ${(faceAnalysisProgress * 100).roundToInt()}%"
+                "Scanning faces offline… ${(faceAnalysisProgress * 100).roundToInt()}%"
             } else if (project.faceTrackFrames.isNotEmpty()) {
-                "Rescanează fețele ($framesWithFaces cadre detectate)"
+                "Re-scan faces ($framesWithFaces frames detected)"
             } else {
-                "Detectează fețe (ML Kit offline)"
+                "Detect faces (ML Kit)"
             }
         )
     }
@@ -1220,7 +1225,7 @@ private fun AutoBlurContent(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("Fețe", "Plăcuțe/Ecrane", "Zone manuale").forEach { mode ->
+        listOf("Faces", "Plates/Screens", "Manual zones").forEach { mode ->
             FilterChip(
                 selected = project.blurMode == mode,
                 onClick = {
@@ -1233,12 +1238,12 @@ private fun AutoBlurContent(
         }
     }
 
-    if (project.blurMode != "Fețe") {
+    if (project.blurMode != "Faces" && project.blurMode != "Fețe") {
         FilledTonalButton(
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 val newRegion = ManualBlurRegion(
-                    label = "Zonă ${project.manualBlurRegions.size + 1}",
+                    label = "Zone ${project.manualBlurRegions.size + 1}",
                     startMs = 0L,
                     endMs = project.durationMs.coerceAtLeast(60_000L)
                 )
@@ -1252,11 +1257,11 @@ private fun AutoBlurContent(
             shape = CircleShape,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("+ Adaugă zonă blur manuală (${project.manualBlurRegions.size})")
+            Text("+ Add manual blur zone (${project.manualBlurRegions.size})")
         }
     }
 
-    // M3 Switch: Blur fețe
+    // M3 Switch: Face Blur
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1270,9 +1275,9 @@ private fun AutoBlurContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Blur fețe", style = MaterialTheme.typography.titleSmall)
+                Text("Blur faces", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Urmărește și estompează fețele pe tot clipul",
+                    text = "Tracks and blurs faces throughout the clip",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1281,7 +1286,7 @@ private fun AutoBlurContent(
                 checked = project.autoBlurEnabled,
                 onCheckedChange = { enabled ->
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onUpdateProject { it.copy(autoBlurEnabled = enabled, blurTarget = "Fețe") }
+                    onUpdateProject { it.copy(autoBlurEnabled = enabled, blurTarget = "Faces") }
                 },
                 thumbContent = if (project.autoBlurEnabled) {
                     {
@@ -1320,7 +1325,7 @@ private fun AutoBlurContent(
 
     ChipSection(
         label = "Stil estompare",
-        options = listOf("Gaussian", "Pixelat", "Discret"),
+        options = listOf("Gaussian", "Pixelated", "Discreet"),
         selected = project.blurStyle,
         onSelect = { style ->
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1337,7 +1342,7 @@ private fun AutoBlurContent(
     ) {
         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Aplică pe previzualizare")
+        Text("Apply to preview")
     }
 }
 
@@ -1361,7 +1366,7 @@ private fun AutoReframeContent(
     SheetHeader(
         icon = Icons.Rounded.Crop,
         title = "Auto-Reframe",
-        subtitle = "16:9 → 9:16 cu urmărire lină a vorbitorului"
+        subtitle = "16:9 → 9:16 with smooth speaker tracking"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1400,7 +1405,7 @@ private fun AutoReframeContent(
     }
 
     ChipSection(
-        label = "Mod urmărire subiect",
+        label = "Subject tracking mode",
         options = listOf("Centru", "Subiect", "Dinamic"),
         selected = project.reframeTracking,
         onSelect = { value ->
@@ -1425,11 +1430,11 @@ private fun AutoReframeContent(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             if (isAnalyzingFaces) {
-                "Se analizează subiectul… ${(faceAnalysisProgress * 100).roundToInt()}%"
+                "Analyzing subject… ${(faceAnalysisProgress * 100).roundToInt()}%"
             } else if (trackedCount > 0) {
-                "Subiect urmărit ($trackedCount cadre cu interpolare lină)"
+                "Subject tracked ($trackedCount smooth keyframes)"
             } else {
-                "Detectează subiect (ML Kit offline)"
+                "Detect subject (ML Kit)"
             }
         )
     }
@@ -1462,7 +1467,7 @@ private fun AutoReframeContent(
     ) {
         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Aplică încadrarea ${project.reframeRatio.label}")
+        Text("Apply ${project.reframeRatio.label} framing")
     }
 }
 

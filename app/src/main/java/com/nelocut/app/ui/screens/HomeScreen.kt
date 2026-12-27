@@ -205,7 +205,7 @@ fun HomeScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 filterMode = 0
                             },
-                            label = { Text("Toate (${projects.size})") },
+                            label = { Text("All (${projects.size})") },
                             shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -218,7 +218,7 @@ fun HomeScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 filterMode = 1
                             },
-                            label = { Text("Cu unelte") },
+                            label = { Text("Edited") },
                             shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -260,7 +260,7 @@ fun HomeScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Draft neterminat găsit",
+                                        text = "Unfinished draft found",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
@@ -277,7 +277,7 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                                     ) {
                                         Text(
-                                            text = "Ignoră",
+                                            text = "Dismiss",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -373,7 +373,7 @@ private fun EmptyHomeCard(
 
             Text(
                 text = if (isFilteredEmpty) {
-                    "Deschide un clip și ajustează Clean Cut, Auto-Blur sau Auto-Reframe."
+                    "Open a clip and try Clean Cut, Auto-Blur, Overlay / PiP, or Auto-Reframe."
                 } else {
                     stringResource(R.string.empty_subtitle)
                 },
@@ -389,8 +389,8 @@ private fun EmptyHomeCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TrustPill(icon = Icons.Rounded.CloudOff, text = "Fără cont")
-                TrustPill(icon = Icons.Rounded.VerifiedUser, text = "Fără watermark")
+                TrustPill(icon = Icons.Rounded.CloudOff, text = "No account")
+                TrustPill(icon = Icons.Rounded.VerifiedUser, text = "No watermark")
             }
 
             if (!isFilteredEmpty) {
