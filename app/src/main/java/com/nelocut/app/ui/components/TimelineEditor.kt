@@ -6,6 +6,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -168,13 +171,23 @@ fun TimelineEditorPanel(
     val latestOnTrimText by rememberUpdatedState(onTrimText)
     val latestOnTrimSticker by rememberUpdatedState(onTrimSticker)
 
-    // Keep pixel-per-second proportional to zoom
+    // Keep pixel-per-second proportional to zoom (0.3x overview to 5.0x frame precision)
     val baseTrackWidthDp = remember(safeDuration, timelineZoom) {
         val sec = (safeDuration / 1000f).coerceAtLeast(4f)
-        (sec * 36f * timelineZoom).coerceIn(260f, 3600f).dp
+        (sec * 36f * timelineZoom).coerceIn(180f, 9600f).dp
     }
     val trackWidthPx = with(density) { baseTrackWidthDp.toPx() }.coerceAtLeast(1f)
     val msPerPx = safeDuration.toFloat() / trackWidthPx
+    val latestPositionMs by rememberUpdatedState(clampedPos)
+
+    // Keep centered playhead anchored to the same timestamp when zoom changes
+    LaunchedEffect(timelineZoom, trackWidthPx) {
+        if (scrollState.maxValue > 0 && !scrollState.isScrollInProgress) {
+            val fraction = (latestPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            val targetScroll = (fraction * scrollState.maxValue).roundToInt()
+            scrollState.scrollTo(targetScroll)
+        }
+    }
 
     // Sync scroll offset to playhead during playback
     LaunchedEffect(clampedPos, isPlaying, trackWidthPx) {
@@ -267,16 +280,31 @@ fun TimelineEditorPanel(
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            timelineZoom = (timelineZoom - 0.35f).coerceAtLeast(0.6f)
+                            timelineZoom = (timelineZoom - 0.35f).coerceAtLeast(0.3f)
                         },
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
                     }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            timelineZoom = 1f
+                        }
+                    ) {
+                        Text(
+                            text = "${String.format("%.1f", timelineZoom)}×",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            timelineZoom = (timelineZoom + 0.35f).coerceAtMost(3.0f)
+                            timelineZoom = (timelineZoom + 0.35f).coerceAtMost(5.0f)
                         },
                         modifier = Modifier.size(30.dp)
                     ) {
@@ -344,7 +372,25 @@ fun TimelineEditorPanel(
                 val safeHalfViewport = if (halfViewportDp > 0.dp) halfViewportDp else 120.dp
                 val verticalScrollState = rememberScrollState()
 
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.count { it.pressed } >= 2) {
+                                        val zoomChange = event.calculateZoom()
+                                        if (zoomChange != 1f && !zoomChange.isNaN()) {
+                                            timelineZoom = (timelineZoom * zoomChange).coerceIn(0.3f, 5.0f)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        }
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -377,10 +423,11 @@ fun TimelineEditorPanel(
                                 modifier = Modifier.width(baseTrackWidthDp + 52.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                // Time Ruler + Markers
+                                // Time Ruler + Markers (seconds + frames when zoomed in)
                                 TimeRulerRow(
                                     durationMs = safeDuration,
                                     widthDp = baseTrackWidthDp,
+                                    zoom = timelineZoom,
                                     markers = markers,
                                     onTapTime = { ms -> onSeek(ms) }
                                 )
@@ -902,17 +949,22 @@ private fun TrackBadgeIcon(
 private fun TimeRulerRow(
     durationMs: Long,
     widthDp: Dp,
+    zoom: Float,
     markers: List<TimelineMarker>,
     onTapTime: (Long) -> Unit
 ) {
     val density = LocalDensity.current
     val widthPx = with(density) { widthDp.toPx() }.coerceAtLeast(1f)
     val totalSeconds = (durationMs / 1000L).coerceAtLeast(1L)
+    val pxPerSec = widthPx / (durationMs / 1000f).coerceAtLeast(1f)
     val stepSec = when {
-        totalSeconds <= 15 -> 1L
+        pxPerSec >= 55f -> 1L
+        pxPerSec >= 24f -> 2L
         totalSeconds <= 45 -> 5L
         else -> 10L
     }
+    val showFrames = zoom >= 1.8f && pxPerSec >= 90f
+    val tickColor = MaterialTheme.colorScheme.outlineVariant
 
     Box(
         modifier = Modifier
@@ -925,6 +977,35 @@ private fun TimeRulerRow(
                 }
             }
     ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            var s = 0L
+            while (s <= totalSeconds) {
+                val x = ((s * 1000f / durationMs.toFloat()).coerceIn(0f, 1f)) * size.width
+                drawLine(
+                    color = tickColor,
+                    start = Offset(x, size.height - 5.dp.toPx()),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1.dp.toPx()
+                )
+                if (showFrames) {
+                    val subSteps = if (pxPerSec >= 180f) listOf(10, 20) else listOf(15)
+                    subSteps.forEach { frame ->
+                        val ms = s * 1000L + (frame * 1000L / 30L)
+                        if (ms <= durationMs) {
+                            val fx = (ms.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) * size.width
+                            drawLine(
+                                color = tickColor.copy(alpha = 0.65f),
+                                start = Offset(fx, size.height - 3.dp.toPx()),
+                                end = Offset(fx, size.height),
+                                strokeWidth = 0.8.dp.toPx()
+                            )
+                        }
+                    }
+                }
+                s += stepSec
+            }
+        }
+
         var s = 0L
         while (s <= totalSeconds) {
             val frac = (s * 1000f / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -932,8 +1013,18 @@ private fun TimeRulerRow(
                 text = "${s}s",
                 fontSize = 9.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.offset { IntOffset((frac * widthPx).roundToInt(), 0) }
+                modifier = Modifier.offset { IntOffset((frac * widthPx).roundToInt() + 2, 0) }
             )
+            if (showFrames && pxPerSec >= 140f && s < totalSeconds) {
+                val frameMs = s * 1000L + 500L
+                val fFrac = (frameMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                Text(
+                    text = "15f",
+                    fontSize = 7.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.offset { IntOffset((fFrac * widthPx).roundToInt() + 1, 1) }
+                )
+            }
             s += stepSec
         }
 

@@ -10,6 +10,7 @@ import com.nelocut.app.data.AudioSilenceAnalyzer
 import com.nelocut.app.data.ExportEngine
 import com.nelocut.app.data.ExportStatus
 import com.nelocut.app.data.FaceTrackingAnalyzer
+import com.nelocut.app.data.OnlineAssetManager
 import com.nelocut.app.data.ProjectRepository
 import com.nelocut.app.data.VideoMetadataHelper
 import com.nelocut.app.model.ExportBitrateCalculator
@@ -36,6 +37,12 @@ data class NeloCutUiState(
     val recoverableDraftId: String? = null,
     val onboardingCompleted: Boolean = false,
     val preferredAspectRatio: ReframeRatio = ReframeRatio.ORIGINAL,
+    val defaultExportResolution: String = "1080p",
+    val defaultExportFps: Int = 30,
+    val defaultExportTargetMb: Int = 25,
+    val autoCleanMetadata: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val onlineCacheSizeBytes: Long = 0L,
     val isImporting: Boolean = false,
     val isAnalyzingAudio: Boolean = false,
     val audioAnalysisProgress: Float = 0f,
@@ -69,7 +76,13 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 exportHistory = repository.loadExportHistory(),
                 recoverableDraftId = lastDraft,
                 onboardingCompleted = repository.isOnboardingCompleted(),
-                preferredAspectRatio = repository.getPreferredAspectRatio()
+                preferredAspectRatio = repository.getPreferredAspectRatio(),
+                defaultExportResolution = repository.getDefaultExportResolution(),
+                defaultExportFps = repository.getDefaultExportFps(),
+                defaultExportTargetMb = repository.getDefaultExportTargetMb(),
+                autoCleanMetadata = repository.isAutoCleanMetadataEnabled(),
+                hapticFeedbackEnabled = repository.isHapticFeedbackEnabled(),
+                onlineCacheSizeBytes = OnlineAssetManager.getOnlineCacheSizeBytes(application)
             )
         }
     )
@@ -84,6 +97,42 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 preferredAspectRatio = preferredRatio
             )
         }
+    }
+
+    fun setDefaultExportResolution(resolution: String) {
+        repository.setDefaultExportResolution(resolution)
+        _uiState.update { it.copy(defaultExportResolution = resolution) }
+    }
+
+    fun setDefaultExportFps(fps: Int) {
+        repository.setDefaultExportFps(fps)
+        _uiState.update { it.copy(defaultExportFps = fps) }
+    }
+
+    fun setDefaultExportTargetMb(mb: Int) {
+        repository.setDefaultExportTargetMb(mb)
+        _uiState.update { it.copy(defaultExportTargetMb = mb) }
+    }
+
+    fun setAutoCleanMetadata(enabled: Boolean) {
+        repository.setAutoCleanMetadataEnabled(enabled)
+        _uiState.update { it.copy(autoCleanMetadata = enabled) }
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        repository.setHapticFeedbackEnabled(enabled)
+        _uiState.update { it.copy(hapticFeedbackEnabled = enabled) }
+    }
+
+    fun refreshOnlineCacheSize() {
+        val bytes = OnlineAssetManager.getOnlineCacheSizeBytes(getApplication())
+        _uiState.update { it.copy(onlineCacheSizeBytes = bytes) }
+    }
+
+    fun clearOnlineCache(): Boolean {
+        val ok = OnlineAssetManager.clearOnlineCache(getApplication())
+        refreshOnlineCacheSize()
+        return ok
     }
 
     fun hasCachedAudio(projectId: String): Boolean = audioCache.containsKey(projectId)
@@ -113,7 +162,7 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _uiState.update { it.copy(isImporting = true) }
             val rawProject = VideoMetadataHelper.createProjectFromUri(context, uri)
-            val preferred = _uiState.value.preferredAspectRatio
+            val state = _uiState.value
             val initialClip = TimelineClip(
                 id = "${rawProject.id}_c0",
                 startMs = 0L,
@@ -123,7 +172,12 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
                 sourceUri = rawProject.videoUri
             )
             val newProject = rawProject.copy(
-                reframeRatio = preferred,
+                reframeRatio = state.preferredAspectRatio,
+                exportResolutionLabel = state.defaultExportResolution,
+                exportMaxHeight = if (state.defaultExportResolution == "4K") 2160 else 1080,
+                exportTargetFps = state.defaultExportFps,
+                exportTargetMb = state.defaultExportTargetMb,
+                exportStripMetadata = state.autoCleanMetadata,
                 clips = listOf(initialClip),
                 selectedClipId = initialClip.id
             )

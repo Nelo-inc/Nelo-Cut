@@ -1091,6 +1091,8 @@ fun StudioScreen(
                                     }
                                 }
 
+                                val isStickerSelected = timelineSelection is TimelineSelection.Sticker &&
+                                    (timelineSelection as TimelineSelection.Sticker).id == st.id
                                 Box(
                                     modifier = Modifier
                                         .offset {
@@ -1099,15 +1101,40 @@ fun StudioScreen(
                                                 ((st.y - 0.5f) * containerHeightPx).roundToInt()
                                             )
                                         }
+                                        .then(
+                                            if (isStickerSelected) Modifier.border(
+                                                1.5.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(10.dp)
+                                            ) else Modifier
+                                        )
                                         .clickable { timelineSelection = TimelineSelection.Sticker(st.id) }
+                                        .pointerInput(st.id, containerWidthPx, containerHeightPx) {
+                                            detectTransformGestures { _, pan, zoom, _ ->
+                                                onUpdateProject { p ->
+                                                    p.copy(
+                                                        stickers = p.stickers.map { item ->
+                                                            if (item.id == st.id) {
+                                                                item.copy(
+                                                                    x = (item.x + pan.x / containerWidthPx.coerceAtLeast(1f)).coerceIn(0.06f, 0.94f),
+                                                                    y = (item.y + pan.y / containerHeightPx.coerceAtLeast(1f)).coerceIn(0.06f, 0.94f),
+                                                                    scale = (item.scale * zoom).coerceIn(0.4f, 4.0f)
+                                                                )
+                                                            } else item
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                 ) {
                                     val bmp = stBmp
                                     if (bmp != null) {
                                         Image(
                                             bitmap = bmp.asImageBitmap(),
                                             contentDescription = st.symbol,
+                                            contentScale = ContentScale.Fit,
                                             modifier = Modifier
-                                                .size((36f * st.scale).dp)
+                                                .size((42f * st.scale).dp)
                                                 .graphicsLayer { alpha = st.opacity }
                                         )
                                     } else {

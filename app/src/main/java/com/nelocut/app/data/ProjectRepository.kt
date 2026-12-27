@@ -64,6 +64,41 @@ class ProjectRepository(context: Context) {
 
     fun getLastActiveDraftId(): String? = prefs.getString(KEY_ACTIVE_DRAFT, null)
 
+    fun getDefaultExportResolution(): String =
+        prefs.getString(KEY_DEFAULT_RESOLUTION, "1080p") ?: "1080p"
+
+    fun setDefaultExportResolution(resolution: String) {
+        prefs.edit().putString(KEY_DEFAULT_RESOLUTION, resolution).apply()
+    }
+
+    fun getDefaultExportFps(): Int =
+        prefs.getInt(KEY_DEFAULT_FPS, 30)
+
+    fun setDefaultExportFps(fps: Int) {
+        prefs.edit().putInt(KEY_DEFAULT_FPS, fps).apply()
+    }
+
+    fun getDefaultExportTargetMb(): Int =
+        prefs.getInt(KEY_DEFAULT_TARGET_MB, 25)
+
+    fun setDefaultExportTargetMb(mb: Int) {
+        prefs.edit().putInt(KEY_DEFAULT_TARGET_MB, mb).apply()
+    }
+
+    fun isAutoCleanMetadataEnabled(): Boolean =
+        prefs.getBoolean(KEY_AUTO_CLEAN_METADATA, true)
+
+    fun setAutoCleanMetadataEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CLEAN_METADATA, enabled).apply()
+    }
+
+    fun isHapticFeedbackEnabled(): Boolean =
+        prefs.getBoolean(KEY_HAPTIC_FEEDBACK, true)
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTIC_FEEDBACK, enabled).apply()
+    }
+
     fun loadExportHistory(): List<ExportHistoryEntry> {
         val raw = prefs.getString(KEY_EXPORT_HISTORY, null) ?: return emptyList()
         return runCatching {
@@ -699,5 +734,10 @@ class ProjectRepository(context: Context) {
         private const val KEY_ACTIVE_DRAFT = "active_draft_id_v2"
         private const val KEY_ONBOARDING_DONE = "onboarding_v3_done"
         private const val KEY_PREFERRED_RATIO = "preferred_aspect_ratio_v3"
+        private const val KEY_DEFAULT_RESOLUTION = "default_export_resolution_v4"
+        private const val KEY_DEFAULT_FPS = "default_export_fps_v4"
+        private const val KEY_DEFAULT_TARGET_MB = "default_export_target_mb_v4"
+        private const val KEY_AUTO_CLEAN_METADATA = "auto_clean_metadata_v4"
+        private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback_enabled_v4"
     }
 }

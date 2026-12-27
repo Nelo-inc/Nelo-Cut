@@ -17,12 +17,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nelocut.app.ui.screens.HomeScreen
 import com.nelocut.app.ui.screens.OnboardingScreen
+import com.nelocut.app.ui.screens.SettingsScreen
 import com.nelocut.app.ui.screens.StudioScreen
 import com.nelocut.app.viewmodel.NeloCutViewModel
 
 object Routes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home"
+    const val SETTINGS = "settings"
     const val STUDIO = "studio/{projectId}"
 
     fun studio(projectId: String): String = "studio/$projectId"
@@ -92,8 +94,28 @@ fun NeloCutNavHost(
                     viewModel.dismissRecoverableDraft()
                 },
                 onOpenSettings = {
-                    navController.navigate(Routes.ONBOARDING)
+                    navController.navigate(Routes.SETTINGS)
                 }
+            )
+        }
+
+        composable(Routes.SETTINGS) {
+            SettingsScreen(
+                defaultExportResolution = uiState.defaultExportResolution,
+                defaultExportFps = uiState.defaultExportFps,
+                defaultExportTargetMb = uiState.defaultExportTargetMb,
+                autoCleanMetadata = uiState.autoCleanMetadata,
+                hapticFeedbackEnabled = uiState.hapticFeedbackEnabled,
+                onlineCacheSizeBytes = uiState.onlineCacheSizeBytes,
+                onBack = { navController.popBackStack() },
+                onSetResolution = { viewModel.setDefaultExportResolution(it) },
+                onSetFps = { viewModel.setDefaultExportFps(it) },
+                onSetTargetMb = { viewModel.setDefaultExportTargetMb(it) },
+                onSetAutoCleanMetadata = { viewModel.setAutoCleanMetadata(it) },
+                onSetHapticFeedback = { viewModel.setHapticFeedbackEnabled(it) },
+                onRefreshCacheSize = { viewModel.refreshOnlineCacheSize() },
+                onClearOnlineCache = { viewModel.clearOnlineCache() },
+                onReplaySetup = { navController.navigate(Routes.ONBOARDING) }
             )
         }
 

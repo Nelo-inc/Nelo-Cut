@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,10 +33,12 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.GifBox
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -41,6 +47,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +75,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nelocut.app.data.GiphyGifItem
 import com.nelocut.app.data.OnlineAssetManager
 import com.nelocut.app.data.OnlineFontItem
 import com.nelocut.app.data.OnlineMusicItem
@@ -82,6 +90,7 @@ import com.nelocut.app.model.VideoProject
 import com.nelocut.app.model.formatDuration
 import com.nelocut.app.model.formatPreciseTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -650,13 +659,18 @@ fun OnlineStickersSection(
         }
     }
 
-    val filtered = remember(searchQuery) {
+    val categories = remember { listOf("All", "Arrows", "Buttons", "Memes", "Reactions", "Glow", "Action", "Badges") }
+    var selectedCategory by remember { mutableStateOf("All") }
+
+    val filtered = remember(searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) OnlineAssetManager.curatedStickers
-        else OnlineAssetManager.curatedStickers.filter {
-            it.name.lowercase().contains(q) ||
-                it.category.lowercase().contains(q) ||
-                it.tags.lowercase().contains(q)
+        OnlineAssetManager.curatedStickers.filter { item ->
+            val matchCat = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
+            val matchQ = q.isEmpty() ||
+                item.name.lowercase().contains(q) ||
+                item.category.lowercase().contains(q) ||
+                item.tags.lowercase().contains(q)
+            matchCat && matchQ
         }
     }
 
@@ -666,114 +680,358 @@ fun OnlineStickersSection(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search online stickers (fire, star, mic…)") },
+            placeholder = { Text("Search memes, arrows, reactions…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            filtered.forEach { st ->
-                val cachedPath = cachedPaths[st.id]
-                val isDownloading = downloadingIds[st.id] == true
-                var previewBmp by remember(cachedPath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+            categories.forEach { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                    shape = CircleShape
+                )
+            }
+        }
 
-                LaunchedEffect(cachedPath) {
-                    if (cachedPath != null) {
-                        previewBmp = withContext(Dispatchers.IO) {
-                            runCatching { BitmapFactory.decodeFile(cachedPath) }.getOrNull()
-                        }
-                    }
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            filtered.chunked(4).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { st ->
+                        val cachedPath = cachedPaths[st.id]
+                        val isDownloading = downloadingIds[st.id] == true
+                        var previewBmp by remember(cachedPath) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .width(102.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = !isDownloading) {
+                        LaunchedEffect(cachedPath) {
                             if (cachedPath != null) {
-                                onAddSticker(
-                                    StickerItem(
-                                        kind = StickerKind.IMAGE_LOGO,
-                                        symbol = st.name,
-                                        imageUri = cachedPath,
-                                        startMs = currentPositionMs,
-                                        endMs = (currentPositionMs + 5000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
-                                        x = 0.5f,
-                                        y = 0.45f,
-                                        scale = 1.0f,
-                                        opacity = 1.0f,
-                                        isWatermark = false
-                                    )
-                                )
-                                onFeedback("Added sticker: ${st.name}")
-                            } else if (isOnline) {
-                                downloadingIds[st.id] = true
-                                scope.launch {
-                                    val res = OnlineAssetManager.downloadSticker(context, st)
-                                    downloadingIds[st.id] = false
-                                    res.onSuccess { file ->
-                                        cachedPaths[st.id] = file.absolutePath
+                                previewBmp = withContext(Dispatchers.IO) {
+                                    runCatching { BitmapFactory.decodeFile(cachedPath) }.getOrNull()
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(enabled = !isDownloading) {
+                                    if (cachedPath != null) {
                                         onAddSticker(
                                             StickerItem(
                                                 kind = StickerKind.IMAGE_LOGO,
                                                 symbol = st.name,
-                                                imageUri = file.absolutePath,
+                                                imageUri = cachedPath,
                                                 startMs = currentPositionMs,
                                                 endMs = (currentPositionMs + 5000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
                                                 x = 0.5f,
                                                 y = 0.45f,
-                                                scale = 1.0f,
+                                                scale = 1.1f,
                                                 opacity = 1.0f,
                                                 isWatermark = false
                                             )
                                         )
-                                        onFeedback("Downloaded & added ${st.name}")
-                                    }.onFailure { err ->
-                                        onFeedback("Could not download ${st.name}: ${err.localizedMessage ?: "offline"}")
+                                        onFeedback("Added sticker: ${st.name}")
+                                    } else if (isOnline) {
+                                        downloadingIds[st.id] = true
+                                        scope.launch {
+                                            val res = OnlineAssetManager.downloadSticker(context, st)
+                                            downloadingIds[st.id] = false
+                                            res.onSuccess { file ->
+                                                cachedPaths[st.id] = file.absolutePath
+                                                onAddSticker(
+                                                    StickerItem(
+                                                        kind = StickerKind.IMAGE_LOGO,
+                                                        symbol = st.name,
+                                                        imageUri = file.absolutePath,
+                                                        startMs = currentPositionMs,
+                                                        endMs = (currentPositionMs + 5000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                                                        x = 0.5f,
+                                                        y = 0.45f,
+                                                        scale = 1.1f,
+                                                        opacity = 1.0f,
+                                                        isWatermark = false
+                                                    )
+                                                )
+                                                onFeedback("Downloaded & added ${st.name}")
+                                            }.onFailure { err ->
+                                                onFeedback("Could not download ${st.name}: ${err.localizedMessage ?: "offline"}")
+                                            }
+                                        }
+                                    } else {
+                                        onFeedback("Offline: connect to download ${st.name}.")
                                     }
                                 }
-                            } else {
-                                onFeedback("Offline: connect to download ${st.name}.")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                    when {
+                                        isDownloading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        previewBmp != null -> Image(
+                                            bitmap = previewBmp!!.asImageBitmap(),
+                                            contentDescription = st.name,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        else -> Icon(
+                                            Icons.Rounded.CloudDownload,
+                                            contentDescription = "Download",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = st.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
+                    }
+                    repeat(4 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- GIPHY Trending & Live Search GIF Grid (4 columns) ----
+
+@Composable
+fun GiphyStickersSection(
+    currentPositionMs: Long,
+    projectDurationMs: Long,
+    onAddSticker: (StickerItem) -> Unit,
+    onFeedback: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isOnline = remember(context) { OnlineAssetManager.isNetworkAvailable(context) }
+    var searchQuery by remember { mutableStateOf("") }
+    var gifs by remember { mutableStateOf<List<GiphyGifItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val downloadingIds = remember { mutableStateMapOf<String, Boolean>() }
+    var reloadNonce by remember { mutableStateOf(0) }
+
+    LaunchedEffect(searchQuery, isOnline, reloadNonce) {
+        if (!isOnline) {
+            errorMessage = "Offline mode — connect to browse GIPHY GIFs."
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        errorMessage = null
+        if (searchQuery.isNotBlank()) delay(350L)
+        val result = if (searchQuery.isBlank()) {
+            OnlineAssetManager.fetchTrendingGifs(limit = 24)
+        } else {
+            OnlineAssetManager.searchGifs(searchQuery, limit = 24)
+        }
+        isLoading = false
+        result.onSuccess { list ->
+            gifs = list
+            if (list.isEmpty()) errorMessage = "No GIFs found for \"${searchQuery.trim()}\"."
+        }.onFailure { err ->
+            errorMessage = "Could not load GIPHY: ${err.localizedMessage ?: "network error"}"
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OfflineStatusBanner(isOnline = isOnline)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search GIPHY...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalIconButton(
+                onClick = { reloadNonce++ },
+                shape = CircleShape
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh GIFs")
+            }
+        }
+
+        when {
+            isLoading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                            when {
-                                isDownloading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                previewBmp != null -> Image(
-                                    bitmap = previewBmp!!.asImageBitmap(),
-                                    contentDescription = st.name,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                else -> Icon(
-                                    Icons.Rounded.CloudDownload,
-                                    contentDescription = "Download",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        Text(
+                            text = if (searchQuery.isBlank()) "Loading trending GIFs…" else "Searching GIPHY…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            errorMessage != null && gifs.isEmpty() -> {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.GifBox, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                        Text(
+                            text = errorMessage ?: "Unable to load GIFs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            else -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    gifs.chunked(4).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { gif ->
+                                val isDownloading = downloadingIds[gif.id] == true
+                                var previewBmp by remember(gif.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+                                LaunchedEffect(gif.id, gif.previewUrl) {
+                                    previewBmp = withContext(Dispatchers.IO) {
+                                        val file = OnlineAssetManager.downloadGifPreview(context, gif).getOrNull()
+                                        if (file != null) runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                                        else null
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = !isDownloading) {
+                                            val cached = OnlineAssetManager.getCachedGifFile(context, gif)
+                                            if (cached != null) {
+                                                onAddSticker(
+                                                    StickerItem(
+                                                        kind = StickerKind.IMAGE_LOGO,
+                                                        symbol = gif.title.ifBlank { "GIF" },
+                                                        imageUri = cached.absolutePath,
+                                                        startMs = currentPositionMs,
+                                                        endMs = (currentPositionMs + 4000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                                                        x = 0.5f,
+                                                        y = 0.4f,
+                                                        scale = 1.6f,
+                                                        opacity = 1.0f,
+                                                        isWatermark = false
+                                                    )
+                                                )
+                                                onFeedback("Added GIF: ${gif.title}")
+                                            } else {
+                                                downloadingIds[gif.id] = true
+                                                scope.launch {
+                                                    val res = OnlineAssetManager.downloadGif(context, gif)
+                                                    downloadingIds[gif.id] = false
+                                                    res.onSuccess { file ->
+                                                        onAddSticker(
+                                                            StickerItem(
+                                                                kind = StickerKind.IMAGE_LOGO,
+                                                                symbol = gif.title.ifBlank { "GIF" },
+                                                                imageUri = file.absolutePath,
+                                                                startMs = currentPositionMs,
+                                                                endMs = (currentPositionMs + 4000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                                                                x = 0.5f,
+                                                                y = 0.4f,
+                                                                scale = 1.6f,
+                                                                opacity = 1.0f,
+                                                                isWatermark = false
+                                                            )
+                                                        )
+                                                        onFeedback("Added GIF: ${gif.title}")
+                                                    }.onFailure { err ->
+                                                        onFeedback("Failed to download GIF: ${err.localizedMessage ?: "error"}")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        val bmp = previewBmp
+                                        when {
+                                            bmp != null -> Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = gif.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            else -> Icon(
+                                                Icons.Rounded.GifBox,
+                                                contentDescription = "GIF",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        if (isDownloading) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(4 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                        Text(
-                            text = st.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }

@@ -825,65 +825,116 @@ fun StickersWatermarkContent(
     onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
     onActionFeedback: (String) -> Unit = {}
 ) {
-    var activeTab by remember { mutableStateOf(0) } // 0 = Local, 1 = Online Stickers
-    val emojis = listOf("✨", "🔥", "🎬", "❤️", "😂", "⭐", "🚀", "👀", "⚡", "🎯", "NEW", "LIVE", "HD")
-    var opacity by remember { mutableFloatStateOf(0.9f) }
+    var activeTab by remember { mutableStateOf(0) } // 0 = Trending & Memes, 1 = GIPHY & GIFs, 2 = Custom Image
+    val quickBadges = listOf("✨", "🔥", "🎬", "❤️", "😂", "⭐", "🚀", "👀", "⚡", "🎯", "NEW", "LIVE", "HD")
+    var opacity by remember { mutableFloatStateOf(0.95f) }
 
     V2SheetHeader(
         icon = Icons.Rounded.EmojiEmotions,
-        title = "Stickers & Watermark",
-        subtitle = "Local badges, online Twemoji PNGs & custom logos"
+        title = "Stickers & GIFs",
+        subtitle = "Trending memes, arrows, GIPHY GIFs & custom PNG/WEBP"
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         FilterChip(
             selected = activeTab == 0,
             onClick = { activeTab = 0 },
-            label = { Text("Local") },
+            label = { Text("Trending & Memes") },
             shape = CircleShape
         )
         FilterChip(
             selected = activeTab == 1,
             onClick = { activeTab = 1 },
-            label = { Text("Online Stickers") },
+            label = { Text("GIPHY & GIFs") },
+            shape = CircleShape
+        )
+        FilterChip(
+            selected = activeTab == 2,
+            onClick = { activeTab = 2 },
+            label = { Text("Custom Image") },
             shape = CircleShape
         )
     }
 
-    if (activeTab == 1) {
-        OnlineStickersSection(
-            currentPositionMs = currentPositionMs,
-            projectDurationMs = project.durationMs,
-            onAddSticker = { st -> onUpdateProject { it.copy(stickers = it.stickers + st) } },
-            onFeedback = onActionFeedback
-        )
-    } else {
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            emojis.forEach { sym ->
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        val item = StickerItem(
-                            kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
-                            symbol = sym,
-                            startMs = currentPositionMs,
-                            endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
-                            opacity = opacity
-                        )
-                        onUpdateProject { it.copy(stickers = it.stickers + item) }
-                    },
-                    label = { Text(sym) },
-                    shape = CircleShape
-                )
+    when (activeTab) {
+        0 -> {
+            OnlineStickersSection(
+                currentPositionMs = currentPositionMs,
+                projectDurationMs = project.durationMs,
+                onAddSticker = { st -> onUpdateProject { it.copy(stickers = it.stickers + st) } },
+                onFeedback = onActionFeedback
+            )
+            Text(
+                text = "Quick offline badges",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickBadges.forEach { sym ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            val item = StickerItem(
+                                kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
+                                symbol = sym,
+                                startMs = currentPositionMs,
+                                endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                                x = 0.5f,
+                                y = 0.45f,
+                                scale = 1.2f,
+                                opacity = opacity
+                            )
+                            onUpdateProject { it.copy(stickers = it.stickers + item) }
+                            onActionFeedback("Added badge: $sym")
+                        },
+                        label = { Text(sym) },
+                        shape = CircleShape
+                    )
+                }
             }
         }
-
-        V2LabeledSlider("Default opacity", "${(opacity * 100).roundToInt()}%", opacity, 0.2f..1.0f) { opacity = it }
-
-        FilledTonalButton(onClick = onPickLogoImage, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Upload logo / watermark from gallery")
+        1 -> {
+            GiphyStickersSection(
+                currentPositionMs = currentPositionMs,
+                projectDurationMs = project.durationMs,
+                onAddSticker = { st -> onUpdateProject { it.copy(stickers = it.stickers + st) } },
+                onFeedback = onActionFeedback
+            )
+        }
+        else -> {
+            V2InfoCard {
+                Text(
+                    text = "Custom Image Sticker",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Import any transparent PNG or WEBP from your gallery to use as a draggable sticker or watermark logo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(
+                    onClick = onPickLogoImage,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import PNG / WEBP from Gallery")
+                }
+            }
+            V2LabeledSlider("Default opacity", "${(opacity * 100).roundToInt()}%", opacity, 0.2f..1.0f) { opacity = it }
         }
     }
 
@@ -891,8 +942,18 @@ fun StickersWatermarkContent(
         V2InfoCard {
             Text("Active (${project.stickers.size})", style = MaterialTheme.typography.labelLarge)
             project.stickers.forEach { st ->
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (st.isWatermark) "Watermark logo" else "${st.symbol} · ${formatPreciseTime(st.startMs)}", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (st.isWatermark) "Watermark logo" else "${st.symbol} · ${formatPreciseTime(st.startMs)}–${formatPreciseTime(st.endMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     IconButton(onClick = { onUpdateProject { p -> p.copy(stickers = p.stickers.filterNot { it.id == st.id }) } }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                     }
