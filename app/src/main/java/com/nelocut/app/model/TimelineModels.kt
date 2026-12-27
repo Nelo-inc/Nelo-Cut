@@ -44,8 +44,11 @@ enum class SpeedRampPreset(val label: String, val description: String) {
 enum class TransitionType(val label: String) {
     CUT("Cut"),
     CROSSFADE("Crossfade"),
-    DIP_COLOR("Dip Color"),
     SLIDE_LEFT("Slide Left"),
+    ZOOM_IN("Zoom In"),
+    WHIP("Whip"),
+    FLASH("Flash"),
+    DIP_COLOR("Dip Color"),
     SLIDE_RIGHT("Slide Right"),
     WIPE("Wipe"),
     ZOOM("Zoom")

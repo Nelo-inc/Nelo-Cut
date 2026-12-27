@@ -119,7 +119,10 @@ fun StudioToolBottomSheet(
     onCancelVoiceover: () -> Unit = {},
     onPickCubeLut: () -> Unit = {},
     onPickOverlayMedia: () -> Unit = {},
-    onClearExportHistory: () -> Unit = {}
+    onClearExportHistory: () -> Unit = {},
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onPreviewTransitionCut: (Long) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalHapticFeedback.current
@@ -265,10 +268,35 @@ fun StudioToolBottomSheet(
                 StudioTool.TRANSITIONS -> TransitionsContent(
                     project = project,
                     onUpdateProject = onUpdateProject,
+                    onPreviewCut = { posMs ->
+                        onPreviewTransitionCut(posMs)
+                        onDismiss()
+                    },
                     onConfirm = {
                         onActionFeedback("Transition saved.")
                         onDismiss()
                     }
+                )
+
+                StudioTool.OVERLAY -> OverlayPipSheetContent(
+                    project = project,
+                    onPickOverlayMedia = onPickOverlayMedia,
+                    onUpdateProject = onUpdateProject,
+                    onFeedback = onActionFeedback
+                )
+
+                StudioTool.AI_DIRECTOR -> AiDirectorContent(
+                    project = project,
+                    canUndo = canUndo,
+                    onApplyAiEdit = { updatedProject, summary ->
+                        onUpdateProject { updatedProject }
+                        onActionFeedback("AI Auto-Edit: $summary")
+                    },
+                    onUndo = {
+                        onUndo()
+                        onActionFeedback("AI Auto-Edit undone.")
+                    },
+                    onDismiss = onDismiss
                 )
 
                 StudioTool.TEXT -> TextOverlayContent(
@@ -340,10 +368,9 @@ fun StudioToolBottomSheet(
                     onClearHistory = onClearExportHistory
                 )
 
-                StudioTool.SPLIT, StudioTool.REVERSE -> {
+                StudioTool.SPLIT, StudioTool.DELETE, StudioTool.REVERSE -> {
                     onDismiss()
                 }
-                else -> Unit
             }
         }
     }

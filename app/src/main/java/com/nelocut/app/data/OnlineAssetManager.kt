@@ -398,8 +398,17 @@ object OnlineAssetManager {
     suspend fun downloadFont(context: Context, font: OnlineFontItem): Result<File> =
         downloadToFile(font.url, File(fontsDir(context), font.fileName), minBytes = 1024L)
 
-    suspend fun downloadMusic(context: Context, track: OnlineMusicItem): Result<File> =
-        downloadToFile(track.url, File(musicDir(context), track.fileName), minBytes = 4096L)
+    suspend fun downloadMusic(
+        context: Context,
+        track: OnlineMusicItem,
+        onProgress: (Float) -> Unit = {}
+    ): Result<File> =
+        downloadToFile(
+            urlString = track.url,
+            targetFile = File(musicDir(context), track.fileName),
+            minBytes = 4096L,
+            onProgress = onProgress
+        )
 
     suspend fun downloadSticker(context: Context, sticker: OnlineStickerItem): Result<File> =
         downloadToFile(sticker.url, File(stickersDir(context), sticker.fileName), minBytes = 256L)
@@ -413,9 +422,11 @@ object OnlineAssetManager {
     private suspend fun downloadToFile(
         urlString: String,
         targetFile: File,
-        minBytes: Long
+        minBytes: Long,
+        onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         if (targetFile.exists() && targetFile.length() >= minBytes) {
+            onProgress(1f)
             return@withContext Result.success(targetFile)
         }
         val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
@@ -427,12 +438,15 @@ object OnlineAssetManager {
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "NeloCut/4.0 Android")
+                setRequestProperty("User-Agent", "NeloCut/5.0 Android")
             }
             val code = connection.responseCode
             if (code !in 200..299) {
                 return@withContext Result.failure(IllegalStateException("HTTP $code"))
             }
+            val totalLength = connection.contentLengthLong.takeIf { it > 0L } ?: -1L
+            var downloaded = 0L
+            onProgress(0.02f)
             connection.inputStream.use { input ->
                 FileOutputStream(tmpFile).use { output ->
                     val buffer = ByteArray(8192)
@@ -440,6 +454,10 @@ object OnlineAssetManager {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
+                        downloaded += read
+                        if (totalLength > 0L) {
+                            onProgress((downloaded.toFloat() / totalLength.toFloat()).coerceIn(0.02f, 0.99f))
+                        }
                     }
                     output.flush()
                 }
@@ -453,6 +471,7 @@ object OnlineAssetManager {
                 tmpFile.copyTo(targetFile, overwrite = true)
                 tmpFile.delete()
             }
+            onProgress(1f)
             Result.success(targetFile)
         } catch (e: Throwable) {
             runCatching { tmpFile.delete() }

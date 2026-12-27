@@ -34,7 +34,9 @@ enum class StudioTool(val label: String) {
     LUT_EFFECTS("LUT/Effects"),
     // v2.0 Mask & Media Diagnostics
     MASK("Mask"),
-    INFO("Media Info")
+    INFO("Media Info"),
+    // v5.0 Offline AI Director
+    AI_DIRECTOR("AI Auto-Edit")
 }
 
 enum class ReframeRatio(val label: String, val ratio: Float?) {

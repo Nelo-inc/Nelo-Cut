@@ -19,10 +19,12 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.OverlaySettings
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.FrameDropEffect
@@ -203,15 +205,33 @@ object ExportEngine {
                         .setUri(clipUri)
                         .setClippingConfiguration(clippingConfig)
                         .build()
+                    val clipSpeed = clip.speed.coerceIn(0.25f, 4.0f)
+                    val speedPair = if (kotlin.math.abs(clipSpeed - 1.0f) > 0.02f) {
+                        runCatching {
+                            val provider = object : SpeedProvider {
+                                override fun getSpeed(timeUs: Long): Float = clipSpeed
+                                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+                            }
+                            Effects.createExperimentalSpeedChangingEffect(provider)
+                        }.getOrNull()
+                    } else null
+
                     val clipVideoFx = buildList {
                         EffectsPipeline.buildTransformMatrixEffect(project, clip)?.let { add(it) }
+                        speedPair?.second?.let { add(it) }
                         addAll(videoEffects)
                     }
-                    val clipAudioFx = EffectsPipeline.buildAudioProcessors(
-                        project = project,
-                        clipSpeed = clip.speed,
-                        durationMs = clip.durationMs
-                    )
+                    val clipAudioFx = buildList {
+                        addAll(
+                            EffectsPipeline.buildAudioProcessors(
+                                project = project,
+                                clipSpeed = clipSpeed,
+                                durationMs = clip.durationMs,
+                                includeSpeedAudioProcessor = speedPair == null
+                            )
+                        )
+                        speedPair?.first?.let { add(it) }
+                    }
                     sequenceBuilder.addItem(
                         EditedMediaItem.Builder(mediaItem)
                             .setEffects(Effects(clipAudioFx, clipVideoFx))

@@ -13,6 +13,7 @@ import com.nelocut.app.data.FaceTrackingAnalyzer
 import com.nelocut.app.data.OnlineAssetManager
 import com.nelocut.app.data.ProjectRepository
 import com.nelocut.app.data.VideoMetadataHelper
+import com.nelocut.app.data.VideoTemplate
 import com.nelocut.app.model.ExportBitrateCalculator
 import com.nelocut.app.model.ExportHistoryEntry
 import com.nelocut.app.model.Keyframe
@@ -185,6 +186,77 @@ class NeloCutViewModel(application: Application) : AndroidViewModel(application)
             repository.saveProjects(updated)
             _uiState.update { it.copy(projects = updated, isImporting = false) }
             onImported(newProject.id)
+        }
+    }
+
+    fun createProjectFromTemplate(
+        template: VideoTemplate,
+        uris: List<Uri>,
+        onCreated: (String) -> Unit
+    ) {
+        if (uris.isEmpty()) return
+        val context = getApplication<Application>()
+        uris.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImporting = true) }
+            val state = _uiState.value
+            val primaryUri = uris.first()
+            val primaryMeta = runCatching {
+                VideoMetadataHelper.createProjectFromUri(context, primaryUri)
+            }.getOrNull()
+
+            val projectId = UUID.randomUUID().toString()
+            var cursor = 0L
+            val clips = template.slots.mapIndexed { idx, slot ->
+                val pickedUri = uris[idx % uris.size]
+                val dur = slot.durationMs.coerceAtLeast(800L)
+                val start = cursor
+                val end = start + dur
+                cursor = end
+                TimelineClip(
+                    id = "${projectId}_t$idx",
+                    startMs = start,
+                    endMs = end,
+                    sourceStartMs = 0L,
+                    sourceEndMs = dur,
+                    sourceUri = pickedUri.toString(),
+                    speed = slot.speed.coerceIn(0.25f, 4.0f),
+                    transitionAfter = if (idx < template.slots.lastIndex) slot.transitionAfter else com.nelocut.app.model.TransitionType.CUT,
+                    transitionDurationMs = 360L
+                )
+            }
+
+            val newProject = VideoProject(
+                id = projectId,
+                title = template.title,
+                videoUri = primaryUri.toString(),
+                thumbnailPath = primaryMeta?.thumbnailPath,
+                durationMs = cursor.coerceAtLeast(1000L),
+                width = primaryMeta?.width ?: 1080,
+                height = primaryMeta?.height ?: 1920,
+                sizeBytes = primaryMeta?.sizeBytes ?: 0L,
+                trimStartMs = 0L,
+                trimEndMs = cursor.coerceAtLeast(1000L),
+                reframeRatio = template.aspectRatio,
+                exportResolutionLabel = state.defaultExportResolution,
+                exportMaxHeight = if (state.defaultExportResolution == "4K") 2160 else 1080,
+                exportTargetFps = state.defaultExportFps,
+                exportTargetMb = state.defaultExportTargetMb,
+                exportStripMetadata = state.autoCleanMetadata,
+                clips = clips,
+                selectedClipId = clips.firstOrNull()?.id
+            )
+            val updated = listOf(newProject) + _uiState.value.projects
+            repository.saveProjects(updated)
+            _uiState.update { it.copy(projects = updated, isImporting = false) }
+            onCreated(newProject.id)
         }
     }
 

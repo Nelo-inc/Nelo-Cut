@@ -48,6 +48,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CallSplit
@@ -153,6 +155,7 @@ import com.nelocut.app.model.StudioTool
 import com.nelocut.app.model.TextStyleType
 import com.nelocut.app.model.TimelineClip
 import com.nelocut.app.model.TimelineSelection
+import com.nelocut.app.model.TransitionType
 import com.nelocut.app.model.VideoProject
 import com.nelocut.app.model.formatPreciseTime
 import com.nelocut.app.ui.components.StudioToolBottomSheet
@@ -470,9 +473,34 @@ fun StudioScreen(
         }
     }
 
-    // Sync pitch-preserving speed & volume live
-    LaunchedEffect(exoPlayer, project.playbackSpeed, isMuted, project.audioMastering.originalVolume, project.audioMastering.originalMuted) {
-        exoPlayer.playbackParameters = PlaybackParameters(project.playbackSpeed.coerceIn(0.25f, 4.0f), 1.0f)
+    // Helper to resolve instantaneous playback speed for any clip at playhead position
+    val resolveSpeedAt: (Long) -> Float = { posMs ->
+        val clips = project.effectiveClips
+        val clip = clips.firstOrNull { posMs in it.startMs..it.endMs } ?: clips.firstOrNull()
+        if (clip != null) {
+            val dur = clip.durationMs.coerceAtLeast(1L)
+            val t = ((posMs - clip.startMs).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            clip.speedRampPreset.speedAt(t, clip.speed).coerceIn(0.25f, 4.0f)
+        } else {
+            project.playbackSpeed.coerceIn(0.25f, 4.0f)
+        }
+    }
+
+    // Sync pitch-preserving per-clip speed & volume live
+    LaunchedEffect(
+        exoPlayer,
+        project.clips,
+        project.playbackSpeed,
+        project.selectedClipId,
+        currentPositionMs,
+        isMuted,
+        project.audioMastering.originalVolume,
+        project.audioMastering.originalMuted
+    ) {
+        val targetSpeed = resolveSpeedAt(currentPositionMs)
+        if (kotlin.math.abs(exoPlayer.playbackParameters.speed - targetSpeed) > 0.01f) {
+            exoPlayer.playbackParameters = PlaybackParameters(targetSpeed, 1.0f)
+        }
         val vol = if (isMuted || project.audioMastering.originalMuted) 0f else project.audioMastering.originalVolume.coerceIn(0f, 1f)
         exoPlayer.volume = vol
     }
@@ -531,6 +559,16 @@ fun StudioScreen(
                     exoPlayer.currentPosition.coerceAtLeast(0L)
                 }
                 currentPositionMs = pos
+
+                // Dynamically update ExoPlayer speed when crossing between segments
+                if (activeClip != null) {
+                    val clipDur = activeClip.durationMs.coerceAtLeast(1L)
+                    val normT = ((pos - activeClip.startMs).toFloat() / clipDur.toFloat()).coerceIn(0f, 1f)
+                    val targetSpd = activeClip.speedRampPreset.speedAt(normT, activeClip.speed).coerceIn(0.25f, 4.0f)
+                    if (kotlin.math.abs(exoPlayer.playbackParameters.speed - targetSpd) > 0.01f) {
+                        exoPlayer.playbackParameters = PlaybackParameters(targetSpd, 1.0f)
+                    }
+                }
 
                 if (project.cleanCutEnabled && project.keepSegments.isNotEmpty()) {
                     val inKeep = project.keepSegments.any { pos in it.startMs..it.endMs }
@@ -683,10 +721,11 @@ fun StudioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val dockItems = listOf(
+                        Triple(StudioTool.AI_DIRECTOR, Icons.Rounded.AutoAwesome, activeTool == StudioTool.AI_DIRECTOR),
                         Triple(StudioTool.SPLIT, Icons.Rounded.CallSplit, project.clips.size > 1),
                         Triple(StudioTool.DELETE, Icons.Rounded.Delete, false),
                         Triple(StudioTool.OVERLAY, Icons.Rounded.PictureInPictureAlt, project.overlays.isNotEmpty() || activeTool == StudioTool.OVERLAY),
-                        Triple(StudioTool.SPEED, Icons.Rounded.Speed, project.playbackSpeed != 1f || activeTool == StudioTool.SPEED),
+                        Triple(StudioTool.SPEED, Icons.Rounded.Speed, effectiveClips.any { kotlin.math.abs(it.speed - 1f) > 0.02f } || activeTool == StudioTool.SPEED),
                         Triple(StudioTool.AUDIO, Icons.Rounded.MusicNote, project.audioTracks.isNotEmpty()),
                         Triple(StudioTool.TEXT, Icons.Rounded.TextFields, project.textOverlays.isNotEmpty()),
                         Triple(StudioTool.STICKERS, Icons.Rounded.EmojiEmotions, project.stickers.isNotEmpty()),
@@ -1016,6 +1055,95 @@ fun StudioScreen(
                                             }
                                         }
                                     }
+                                    if (isOvSelected) {
+                                        Surface(
+                                            onClick = {
+                                                onUpdateProject { p -> p.copy(overlays = p.overlays.filterNot { it.id == ov.id }) }
+                                                timelineSelection = null
+                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(26.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Remove overlay",
+                                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Live animated transition preview between split segments
+                            if (effectiveClips.size > 1) {
+                                val activeTransition = remember(effectiveClips, currentPositionMs) {
+                                    var found: Triple<TransitionType, Float, Float>? = null
+                                    for (i in 0 until effectiveClips.lastIndex) {
+                                        val c = effectiveClips[i]
+                                        if (c.transitionAfter == TransitionType.CUT) continue
+                                        val half = (c.transitionDurationMs / 2L).coerceIn(100L, 900L)
+                                        val dist = kotlin.math.abs(currentPositionMs - c.endMs)
+                                        if (dist <= half) {
+                                            val intensity = (1f - dist.toFloat() / half.toFloat()).coerceIn(0f, 1f)
+                                            val progress = ((currentPositionMs - (c.endMs - half)).toFloat() / (half * 2f).toFloat()).coerceIn(0f, 1f)
+                                            found = Triple(c.transitionAfter, intensity, progress)
+                                            break
+                                        }
+                                    }
+                                    found
+                                }
+                                if (activeTransition != null) {
+                                    val (tType, intensity, progress) = activeTransition
+                                    val scrimColor = when (tType) {
+                                        TransitionType.FLASH -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                        TransitionType.WHIP -> MaterialTheme.colorScheme.primaryContainer
+                                        TransitionType.CROSSFADE,
+                                        TransitionType.DIP_COLOR,
+                                        TransitionType.SLIDE_LEFT,
+                                        TransitionType.SLIDE_RIGHT,
+                                        TransitionType.WIPE,
+                                        TransitionType.ZOOM_IN,
+                                        TransitionType.ZOOM,
+                                        TransitionType.CUT -> MaterialTheme.colorScheme.surfaceContainerLowest
+                                    }
+                                    val effectiveAlpha = when (tType) {
+                                        TransitionType.FLASH -> (intensity * intensity * 0.92f).coerceIn(0f, 0.95f)
+                                        TransitionType.CROSSFADE -> (intensity * 0.85f).coerceIn(0f, 0.9f)
+                                        TransitionType.DIP_COLOR -> (intensity * 0.92f).coerceIn(0f, 0.95f)
+                                        TransitionType.WHIP -> (intensity * 0.72f).coerceIn(0f, 0.8f)
+                                        TransitionType.SLIDE_LEFT,
+                                        TransitionType.SLIDE_RIGHT,
+                                        TransitionType.WIPE -> (intensity * 0.65f).coerceIn(0f, 0.75f)
+                                        TransitionType.ZOOM_IN,
+                                        TransitionType.ZOOM -> (intensity * 0.45f).coerceIn(0f, 0.55f)
+                                        TransitionType.CUT -> 0f
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                alpha = effectiveAlpha
+                                                when (tType) {
+                                                    TransitionType.SLIDE_LEFT -> translationX = (0.5f - progress) * containerWidthPx * 0.65f
+                                                    TransitionType.SLIDE_RIGHT -> translationX = (progress - 0.5f) * containerWidthPx * 0.65f
+                                                    TransitionType.WHIP -> translationX = (0.5f - progress) * containerWidthPx
+                                                    TransitionType.ZOOM_IN, TransitionType.ZOOM -> {
+                                                        val s = 1f + intensity * 0.25f
+                                                        scaleX = s
+                                                        scaleY = s
+                                                    }
+                                                    else -> Unit
+                                                }
+                                            }
+                                            .background(scrimColor)
+                                    )
                                 }
                             }
 
@@ -1388,7 +1516,13 @@ fun StudioScreen(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 )
             },
-            onClearExportHistory = onClearExportHistory
+            onClearExportHistory = onClearExportHistory,
+            canUndo = canUndo,
+            onUndo = onUndo,
+            onPreviewTransitionCut = { posMs ->
+                seekToTimelineMs(posMs)
+                exoPlayer.play()
+            }
         )
     }
 }

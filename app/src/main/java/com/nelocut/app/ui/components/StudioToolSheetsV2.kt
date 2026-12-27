@@ -197,12 +197,72 @@ fun SpeedRampContent(
 ) {
     val haptics = LocalHapticFeedback.current
     val presets = listOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f)
+    val clips = project.effectiveClips
+    val activeIdx = clips.indexOfFirst { it.id == project.selectedClipId }.takeIf { it >= 0 } ?: 0
+    val activeClip = clips.getOrNull(activeIdx)
+    val currentSpeed = activeClip?.speed ?: project.playbackSpeed
+    val currentRamp = activeClip?.speedRampPreset ?: project.speedRampPreset
+
+    fun applySpeedToSelected(spd: Float) {
+        val targetId = activeClip?.id
+        onUpdateProject { p ->
+            val baseClips = p.effectiveClips
+            val updatedClips = baseClips.map { c ->
+                if (c.id == targetId) c.copy(speed = spd) else c
+            }
+            p.copy(
+                clips = updatedClips,
+                selectedClipId = targetId,
+                playbackSpeed = if (baseClips.size <= 1) spd else p.playbackSpeed
+            )
+        }
+    }
+
+    fun applyRampToSelected(ramp: SpeedRampPreset) {
+        val targetId = activeClip?.id
+        onUpdateProject { p ->
+            val baseClips = p.effectiveClips
+            val updatedClips = baseClips.map { c ->
+                if (c.id == targetId) c.copy(speedRampPreset = ramp) else c
+            }
+            p.copy(
+                clips = updatedClips,
+                selectedClipId = targetId,
+                speedRampPreset = if (baseClips.size <= 1) ramp else p.speedRampPreset
+            )
+        }
+    }
 
     V2SheetHeader(
         icon = Icons.Rounded.Speed,
-        title = "Speed & Speed Ramp",
-        subtitle = "0.25× – 4.0× · preserves natural voice pitch"
+        title = "Segment Speed",
+        subtitle = if (clips.size > 1) {
+            "Segment ${activeIdx + 1} of ${clips.size} (${formatPreciseTime(activeClip?.startMs ?: 0L)}–${formatPreciseTime(activeClip?.endMs ?: 0L)}) · independent"
+        } else {
+            "0.25× – 4.0× · preserves natural voice pitch"
+        }
     )
+
+    if (clips.size > 1) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            clips.forEachIndexed { idx, clip ->
+                FilterChip(
+                    selected = idx == activeIdx,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpdateProject { it.copy(selectedClipId = clip.id) }
+                    },
+                    label = { Text("Clip ${idx + 1} (${String.format("%.2f×", clip.speed)})") },
+                    shape = CircleShape
+                )
+            }
+        }
+    }
 
     Text("Speed presets", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(
@@ -212,17 +272,12 @@ fun SpeedRampContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         presets.forEach { spd ->
-            val selected = kotlin.math.abs(project.playbackSpeed - spd) < 0.03f
+            val selected = kotlin.math.abs(currentSpeed - spd) < 0.03f
             FilterChip(
                 selected = selected,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onUpdateProject { p ->
-                        val updatedClips = p.clips.map { c ->
-                            if (p.selectedClipId == null || c.id == p.selectedClipId) c.copy(speed = spd) else c
-                        }
-                        p.copy(playbackSpeed = spd, clips = updatedClips)
-                    }
+                    applySpeedToSelected(spd)
                 },
                 label = { Text("${if (spd % 1f == 0f) spd.toInt() else spd}×") },
                 shape = CircleShape
@@ -231,21 +286,14 @@ fun SpeedRampContent(
     }
 
     V2LabeledSlider(
-        label = "Fine speed",
-        valueText = String.format("%.2f×", project.playbackSpeed),
-        value = project.playbackSpeed,
+        label = "Fine speed (this segment)",
+        valueText = String.format("%.2f×", currentSpeed),
+        value = currentSpeed,
         valueRange = 0.25f..4.0f,
-        onValueChange = { spd ->
-            onUpdateProject { p ->
-                val updatedClips = p.clips.map { c ->
-                    if (p.selectedClipId == null || c.id == p.selectedClipId) c.copy(speed = spd) else c
-                }
-                p.copy(playbackSpeed = spd, clips = updatedClips)
-            }
-        }
+        onValueChange = { spd -> applySpeedToSelected(spd) }
     )
 
-    Text("Curbe Speed Ramp", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Speed Ramp curve", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -254,10 +302,10 @@ fun SpeedRampContent(
     ) {
         SpeedRampPreset.entries.forEach { ramp ->
             FilterChip(
-                selected = project.speedRampPreset == ramp,
+                selected = currentRamp == ramp,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onUpdateProject { it.copy(speedRampPreset = ramp) }
+                    applyRampToSelected(ramp)
                 },
                 label = { Text(ramp.label) },
                 shape = CircleShape
@@ -266,18 +314,41 @@ fun SpeedRampContent(
     }
 
     V2InfoCard {
-        Text(project.speedRampPreset.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(currentRamp.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            "Estimated duration: ${formatPreciseTime(project.trimmedDurationMs)}",
+            "Total project duration: ${formatPreciseTime(project.trimmedDurationMs)}",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
     }
 
-    Button(onClick = onConfirm, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Apply speed")
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (clips.size > 1) {
+            OutlinedButton(
+                onClick = {
+                    onUpdateProject { p ->
+                        p.copy(
+                            playbackSpeed = currentSpeed,
+                            speedRampPreset = currentRamp,
+                            clips = p.effectiveClips.map { it.copy(speed = currentSpeed, speedRampPreset = currentRamp) }
+                        )
+                    }
+                },
+                shape = CircleShape,
+                modifier = Modifier.weight(1f).height(50.dp)
+            ) {
+                Text("Apply to All", maxLines = 1)
+            }
+        }
+        Button(
+            onClick = onConfirm,
+            shape = CircleShape,
+            modifier = Modifier.weight(1.2f).height(50.dp)
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Done")
+        }
     }
 }
 
@@ -540,20 +611,61 @@ fun KeyframesContent(
 fun TransitionsContent(
     project: VideoProject,
     onUpdateProject: ((VideoProject) -> VideoProject) -> Unit,
+    onPreviewCut: (Long) -> Unit = {},
     onConfirm: () -> Unit
 ) {
-    val activeClip = project.effectiveClips.firstOrNull { it.id == project.selectedClipId } ?: project.effectiveClips.firstOrNull()
+    val clips = project.effectiveClips
+    val activeIdx = clips.indexOfFirst { it.id == project.selectedClipId }.takeIf { it >= 0 } ?: 0
+    val activeClip = clips.getOrNull(activeIdx)
     val currentType = activeClip?.transitionAfter ?: TransitionType.CUT
     val currentDurSec = (activeClip?.transitionDurationMs ?: 400L) / 1000f
+    val featuredTransitions = listOf(
+        TransitionType.CUT,
+        TransitionType.CROSSFADE,
+        TransitionType.SLIDE_LEFT,
+        TransitionType.ZOOM_IN,
+        TransitionType.WHIP,
+        TransitionType.FLASH,
+        TransitionType.DIP_COLOR,
+        TransitionType.WIPE
+    )
 
     V2SheetHeader(
         icon = Icons.Rounded.SwapHoriz,
         title = "Clip Transitions",
-        subtitle = "Applied after active clip (${project.effectiveClips.size} segments)"
+        subtitle = if (clips.size > 1) {
+            "Cut after Clip ${activeIdx + 1} (${formatPreciseTime(activeClip?.endMs ?: 0L)}) · ${clips.size} segments"
+        } else {
+            "Use Split to divide the video into 2+ segments first"
+        }
     )
 
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TransitionType.entries.forEach { t ->
+    if (clips.size > 1) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (idx in 0 until clips.lastIndex) {
+                val c = clips[idx]
+                FilterChip(
+                    selected = idx == activeIdx,
+                    onClick = { onUpdateProject { it.copy(selectedClipId = c.id) } },
+                    label = { Text("Cut ${idx + 1}→${idx + 2} (${c.transitionAfter.label})") },
+                    shape = CircleShape
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        featuredTransitions.forEach { t ->
             FilterChip(
                 selected = currentType == t,
                 onClick = {
@@ -572,6 +684,35 @@ fun TransitionsContent(
         val targetId = activeClip?.id
         onUpdateProject { p ->
             p.copy(clips = p.effectiveClips.map { if (it.id == targetId) it.copy(transitionDurationMs = (sec * 1000f).toLong()) else it })
+        }
+    }
+
+    if (clips.size > 1 && activeClip != null) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val seekTarget = (activeClip.endMs - 650L).coerceAtLeast(0L)
+                    onPreviewCut(seekTarget)
+                },
+                shape = CircleShape,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Preview Cut", maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = {
+                    val durMs = (currentDurSec * 1000f).toLong()
+                    onUpdateProject { p ->
+                        p.copy(clips = p.effectiveClips.mapIndexed { idx, c ->
+                            if (idx < p.effectiveClips.lastIndex) c.copy(transitionAfter = currentType, transitionDurationMs = durMs) else c
+                        })
+                    }
+                },
+                shape = CircleShape,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Apply All Cuts", maxLines = 1)
+            }
         }
     }
 
@@ -869,39 +1010,6 @@ fun StickersWatermarkContent(
                 onAddSticker = { st -> onUpdateProject { it.copy(stickers = it.stickers + st) } },
                 onFeedback = onActionFeedback
             )
-            Text(
-                text = "Quick offline badges",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                quickBadges.forEach { sym ->
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            val item = StickerItem(
-                                kind = if (sym.length > 2) StickerKind.SHAPE_BADGE else StickerKind.EMOJI,
-                                symbol = sym,
-                                startMs = currentPositionMs,
-                                endMs = (currentPositionMs + 5000L).coerceAtMost(project.durationMs.coerceAtLeast(currentPositionMs + 1000L)),
-                                x = 0.5f,
-                                y = 0.45f,
-                                scale = 1.2f,
-                                opacity = opacity
-                            )
-                            onUpdateProject { it.copy(stickers = it.stickers + item) }
-                            onActionFeedback("Added badge: $sym")
-                        },
-                        label = { Text(sym) },
-                        shape = CircleShape
-                    )
-                }
-            }
         }
         1 -> {
             GiphyStickersSection(
@@ -994,7 +1102,7 @@ fun AudioMixContent(
         FilterChip(
             selected = activeTab == 1,
             onClick = { activeTab = 1 },
-            label = { Text("Online Music") },
+            label = { Text("Trending Music") },
             shape = CircleShape
         )
     }

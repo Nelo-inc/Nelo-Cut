@@ -95,6 +95,11 @@ fun NeloCutNavHost(
                 },
                 onOpenSettings = {
                     navController.navigate(Routes.SETTINGS)
+                },
+                onUseTemplate = { template, uris ->
+                    viewModel.createProjectFromTemplate(template, uris) { projectId ->
+                        navController.navigate(Routes.studio(projectId))
+                    }
                 }
             )
         }

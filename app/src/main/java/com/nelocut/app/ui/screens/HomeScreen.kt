@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -38,12 +40,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nelocut.app.R
+import com.nelocut.app.data.VideoTemplate
 import com.nelocut.app.model.VideoProject
 import com.nelocut.app.ui.components.NeloLogoMark
 import com.nelocut.app.ui.components.ProjectCard
@@ -72,17 +78,30 @@ fun HomeScreen(
     onDuplicateProject: (String) -> Unit = {},
     onRenameProject: (String, String) -> Unit = { _, _ -> },
     onDismissRecoverDraft: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onUseTemplate: (VideoTemplate, List<android.net.Uri>) -> Unit = { _, _ -> }
 ) {
     val haptics = LocalHapticFeedback.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var filterMode by remember { mutableStateOf(0) } // 0 = All, 1 = Edited
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Projects, 1 = Templates
+    var pendingTemplate by remember { mutableStateOf<VideoTemplate?>(null) }
 
     val videoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             onVideoPicked(uri)
+        }
+    }
+
+    val templateMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
+    ) { uris ->
+        val tpl = pendingTemplate
+        pendingTemplate = null
+        if (tpl != null && uris.isNotEmpty()) {
+            onUseTemplate(tpl, uris)
         }
     }
 
@@ -115,7 +134,7 @@ fun HomeScreen(
                     ) {
                         NeloLogoMark(size = 34.dp)
                         Text(
-                            text = stringResource(R.string.app_name),
+                            text = if (selectedTab == 1) "Templates" else stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineLarge
                         )
                     }
@@ -165,36 +184,73 @@ fun HomeScreen(
                 )
             )
         },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 2.dp
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = 0
+                    },
+                    icon = { Icon(Icons.Rounded.VideoLibrary, contentDescription = null) },
+                    label = { Text("Projects") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = 1
+                    },
+                    icon = { Icon(Icons.Rounded.Dashboard, contentDescription = null) },
+                    label = { Text("Templates") }
+                )
+            }
+        },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = openPicker,
-                shape = CircleShape,
-                modifier = Modifier.navigationBarsPadding(),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                icon = {
-                    if (isImporting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.4.dp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null
+            if (selectedTab == 0) {
+                ExtendedFloatingActionButton(
+                    onClick = openPicker,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    icon = {
+                        if (isImporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.4.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.new_clip),
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
-                },
-                text = {
-                    Text(
-                        text = stringResource(R.string.new_clip),
-                        style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    ) { innerPadding ->
+        if (selectedTab == 1) {
+            TemplatesTab(
+                contentPadding = innerPadding,
+                onSelectTemplate = { template ->
+                    pendingTemplate = template
+                    templateMediaLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                     )
                 }
             )
-        }
-    ) { innerPadding ->
+        } else {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -338,6 +394,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -46,6 +46,7 @@ import com.nelocut.app.model.StickerKind
 import com.nelocut.app.model.SubtitleCue
 import com.nelocut.app.model.TextStyleType
 import com.nelocut.app.model.TimelineClip
+import com.nelocut.app.model.TransitionType
 import com.nelocut.app.model.VideoProject
 import com.nelocut.app.model.VisualEffectType
 import java.io.BufferedReader
@@ -128,7 +129,8 @@ object EffectsPipeline {
     fun buildAudioProcessors(
         project: VideoProject,
         clipSpeed: Float = project.playbackSpeed,
-        durationMs: Long = project.trimmedDurationMs
+        durationMs: Long = project.trimmedDurationMs,
+        includeSpeedAudioProcessor: Boolean = true
     ): List<AudioProcessor> {
         val processors = mutableListOf<AudioProcessor>()
         val m = project.audioMastering
@@ -153,14 +155,16 @@ object EffectsPipeline {
             }
         }
 
-        val clampedSpeed = clipSpeed.coerceIn(0.25f, 4.0f)
-        if (abs(clampedSpeed - 1.0f) > 0.02f) {
-            runCatching {
-                val sonic = SonicAudioProcessor().apply {
-                    setSpeed(clampedSpeed)
-                    setPitch(1.0f) // Preserve natural voice pitch
+        if (includeSpeedAudioProcessor) {
+            val clampedSpeed = clipSpeed.coerceIn(0.25f, 4.0f)
+            if (abs(clampedSpeed - 1.0f) > 0.02f) {
+                runCatching {
+                    val sonic = SonicAudioProcessor().apply {
+                        setSpeed(clampedSpeed)
+                        setPitch(1.0f) // Preserve natural voice pitch
+                    }
+                    processors.add(sonic)
                 }
-                processors.add(sonic)
             }
         }
 
@@ -229,12 +233,14 @@ object EffectsPipeline {
         outH: Int,
         trimStartOffsetMs: Long
     ): Effect? {
+        val hasTransitions = project.effectiveClips.any { it.transitionAfter != TransitionType.CUT }
         val needsOverlay = (project.autoBlurEnabled && (project.faceTrackFrames.isNotEmpty() || project.manualBlurRegions.isNotEmpty())) ||
             project.maskSettings.enabled ||
             project.overlays.isNotEmpty() ||
             project.textOverlays.isNotEmpty() ||
             project.subtitles.isNotEmpty() ||
             project.stickers.isNotEmpty() ||
+            hasTransitions ||
             project.colorAdjustments.vignette > 0.01f ||
             project.colorAdjustments.visualEffect != VisualEffectType.NONE
 
@@ -475,7 +481,88 @@ object EffectsPipeline {
             // 8. Subtitles
             drawSubtitles(timeMs)
 
+            // 9. Transitions between split segments
+            drawTransitions(timeMs)
+
             return bitmap
+        }
+
+        private fun drawTransitions(timeMs: Long) {
+            val clips = project.effectiveClips
+            if (clips.size < 2) return
+            for (i in 0 until clips.lastIndex) {
+                val clip = clips[i]
+                val tType = clip.transitionAfter
+                if (tType == TransitionType.CUT) continue
+                val boundaryMs = clip.endMs
+                val halfDur = (clip.transitionDurationMs / 2L).coerceIn(100L, 1000L)
+                val dist = abs(timeMs - boundaryMs)
+                if (dist > halfDur) continue
+
+                val intensity = (1f - (dist.toFloat() / halfDur.toFloat())).coerceIn(0f, 1f)
+                val isAfterCut = timeMs >= boundaryMs
+                val progress = ((timeMs - (boundaryMs - halfDur)).toFloat() / (halfDur * 2f).toFloat()).coerceIn(0f, 1f)
+
+                when (tType) {
+                    TransitionType.CUT -> Unit
+                    TransitionType.CROSSFADE -> {
+                        val alpha = (intensity * 215f).toInt().coerceIn(0, 225)
+                        paint.color = Color.argb(alpha, 17, 19, 24)
+                        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                    }
+                    TransitionType.FLASH -> {
+                        val alpha = (intensity * intensity * 240f).toInt().coerceIn(0, 245)
+                        paint.color = Color.argb(alpha, 236, 240, 248)
+                        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                    }
+                    TransitionType.DIP_COLOR -> {
+                        val alpha = (intensity * 245f).toInt().coerceIn(0, 250)
+                        paint.color = Color.argb(alpha, 14, 17, 24)
+                        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                    }
+                    TransitionType.SLIDE_LEFT, TransitionType.SLIDE_RIGHT -> {
+                        val dir = if (tType == TransitionType.SLIDE_LEFT) 1f else -1f
+                        val edgeX = if (tType == TransitionType.SLIDE_LEFT) width * (1f - progress) else width * progress
+                        val barW = width * 0.16f
+                        paint.color = Color.argb((intensity * 210f).toInt(), 17, 19, 24)
+                        canvas.drawRect(edgeX - barW * dir, 0f, edgeX + barW * dir, height.toFloat(), paint)
+                    }
+                    TransitionType.WIPE -> {
+                        val wipeW = width * progress
+                        paint.color = Color.argb((intensity * 200f).toInt(), 17, 19, 24)
+                        if (!isAfterCut) {
+                            canvas.drawRect(0f, 0f, wipeW, height.toFloat(), paint)
+                        } else {
+                            canvas.drawRect(wipeW, 0f, width.toFloat(), height.toFloat(), paint)
+                        }
+                    }
+                    TransitionType.WHIP -> {
+                        val alpha = (intensity * 190f).toInt().coerceIn(0, 210)
+                        paint.color = Color.argb(alpha, 22, 26, 36)
+                        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                        paint.color = Color.argb((intensity * 120f).toInt(), 175, 198, 255)
+                        val streakCount = 6
+                        for (s in 0 until streakCount) {
+                            val sy = (height / streakCount.toFloat()) * s + (s % 2) * 18f
+                            canvas.drawRect(0f, sy, width.toFloat(), sy + 14f, paint)
+                        }
+                    }
+                    TransitionType.ZOOM_IN, TransitionType.ZOOM -> {
+                        val alpha = (intensity * 145f).toInt().coerceIn(0, 170)
+                        val radius = maxOf(width, height) * (0.95f - intensity * 0.45f)
+                        paint.shader = RadialGradient(
+                            width * 0.5f,
+                            height * 0.5f,
+                            radius.coerceAtLeast(32f),
+                            intArrayOf(Color.TRANSPARENT, Color.argb(alpha, 17, 19, 24)),
+                            floatArrayOf(0.4f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                        paint.shader = null
+                    }
+                }
+            }
         }
 
         private fun drawOverlays(timeMs: Long) {

@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,7 +53,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -58,6 +63,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.nelocut.app.data.LocalStickerGenerator
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -461,7 +468,7 @@ fun OnlineMusicSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isOnline = remember { OnlineAssetManager.isNetworkAvailable(context) }
-    val downloadingIds = remember { mutableStateMapOf<String, Boolean>() }
+    val downloadingProgress = remember { mutableStateMapOf<String, Float>() }
     val cachedPaths = remember {
         mutableStateMapOf<String, String>().apply {
             OnlineAssetManager.curatedMusic.forEach { track ->
@@ -473,6 +480,7 @@ fun OnlineMusicSection(
     }
 
     var previewingId by remember { mutableStateOf<String?>(null) }
+    var previewSecondsLeft by remember { mutableStateOf(10) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     fun stopPreview() {
@@ -482,13 +490,26 @@ fun OnlineMusicSection(
         }
         mediaPlayer = null
         previewingId = null
+        previewSecondsLeft = 10
+    }
+
+    // Automatically stop streaming preview after exactly 10 seconds (never saved to disk)
+    LaunchedEffect(previewingId) {
+        if (previewingId != null) {
+            previewSecondsLeft = 10
+            for (s in 10 downTo 1) {
+                previewSecondsLeft = s
+                delay(1000L)
+            }
+            stopPreview()
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose { stopPreview() }
     }
 
-    fun togglePreview(track: OnlineMusicItem) {
+    fun togglePreview10s(track: OnlineMusicItem) {
         if (previewingId == track.id) {
             stopPreview()
             return
@@ -496,10 +517,11 @@ fun OnlineMusicSection(
         stopPreview()
         val source = cachedPaths[track.id] ?: if (isOnline) track.url else null
         if (source == null) {
-            onFeedback("Offline: download this track first when online.")
+            onFeedback("Offline: connect to stream a 10s preview.")
             return
         }
         previewingId = track.id
+        previewSecondsLeft = 10
         runCatching {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -513,7 +535,7 @@ fun OnlineMusicSection(
                 setOnCompletionListener { stopPreview() }
                 setOnErrorListener { _, _, _ ->
                     stopPreview()
-                    onFeedback("Could not preview ${track.title}.")
+                    onFeedback("Could not stream preview for ${track.title}.")
                     true
                 }
                 prepareAsync()
@@ -528,56 +550,120 @@ fun OnlineMusicSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OfflineStatusBanner(isOnline = isOnline)
 
+        Text(
+            text = "Royalty-free trending tracks · Stream 10s without saving, or download full to cache.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         OnlineAssetManager.curatedMusic.forEach { track ->
             val cachedPath = cachedPaths[track.id]
-            val isDownloading = downloadingIds[track.id] == true
+            val progress = downloadingProgress[track.id]
+            val isDownloading = progress != null
             val isPreviewing = previewingId == track.id
 
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalIconButton(
-                        onClick = { togglePreview(track) },
-                        shape = CircleShape,
-                        modifier = Modifier.size(38.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPreviewing) "Stop preview" else "Preview track",
-                            modifier = Modifier.size(20.dp)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isPreviewing) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (isPreviewing) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${track.genre} · ${formatDuration(track.durationSec * 1000L)} · ${if (cachedPath != null) "Cached locally" else "Copyright-free"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (isPreviewing) {
+                        LinearProgressIndicator(
+                            progress = { ((10 - previewSecondsLeft).toFloat() / 10f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
                         )
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${track.genre} · ${formatDuration(track.durationSec * 1000L)} · ${if (cachedPath != null) "Cached" else "Royalty-free"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (isDownloading && progress != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { progress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                            Text(
+                                text = "Downloading full track… ${(progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
 
-                    if (isDownloading) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { togglePreview10s(track) },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isPreviewing) "Stop (${previewSecondsLeft}s)" else "Preview 10s",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+
                         FilledTonalButton(
+                            enabled = !isDownloading,
                             onClick = {
                                 if (cachedPath != null) {
                                     stopPreview()
@@ -592,10 +678,12 @@ fun OnlineMusicSection(
                                     onAddAudioTrack(audioItem)
                                     onFeedback("Added \"${track.title}\" to Audio track.")
                                 } else if (isOnline) {
-                                    downloadingIds[track.id] = true
+                                    downloadingProgress[track.id] = 0.02f
                                     scope.launch {
-                                        val res = OnlineAssetManager.downloadMusic(context, track)
-                                        downloadingIds[track.id] = false
+                                        val res = OnlineAssetManager.downloadMusic(context, track) { p ->
+                                            downloadingProgress[track.id] = p
+                                        }
+                                        downloadingProgress.remove(track.id)
                                         res.onSuccess { file ->
                                             cachedPaths[track.id] = file.absolutePath
                                             stopPreview()
@@ -617,15 +705,20 @@ fun OnlineMusicSection(
                                     onFeedback("Offline mode: connect to download music.")
                                 }
                             },
-                            shape = CircleShape
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1.15f)
                         ) {
                             Icon(
-                                imageVector = if (cachedPath != null) Icons.Rounded.MusicNote else Icons.Rounded.CloudDownload,
+                                imageVector = if (cachedPath != null) Icons.Rounded.DownloadDone else Icons.Rounded.CloudDownload,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(if (cachedPath != null) "Add" else "Get", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = if (cachedPath != null) "Add Track" else "Download Full",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -636,7 +729,6 @@ fun OnlineMusicSection(
 
 // ---- Online Stickers Section (Twemoji PNG CDN + Local Cache + Search) ----
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnlineStickersSection(
     currentPositionMs: Long,
@@ -659,28 +751,41 @@ fun OnlineStickersSection(
         }
     }
 
-    val categories = remember { listOf("All", "Arrows", "Buttons", "Memes", "Reactions", "Glow", "Action", "Badges") }
+    val categories = remember { listOf("All", "Badges", "Arrows", "Creator", "Shapes", "Online PNG") }
     var selectedCategory by remember { mutableStateOf("All") }
 
-    val filtered = remember(searchQuery, selectedCategory) {
-        val q = searchQuery.trim().lowercase()
-        OnlineAssetManager.curatedStickers.filter { item ->
-            val matchCat = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
-            val matchQ = q.isEmpty() ||
-                item.name.lowercase().contains(q) ||
-                item.category.lowercase().contains(q) ||
-                item.tags.lowercase().contains(q)
-            matchCat && matchQ
+    val filteredLocal = remember(searchQuery, selectedCategory) {
+        if (selectedCategory == "Online PNG") emptyList()
+        else {
+            val q = searchQuery.trim().lowercase()
+            LocalStickerGenerator.catalog.filter { item ->
+                val matchCat = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
+                val matchQ = q.isEmpty() ||
+                    item.label.lowercase().contains(q) ||
+                    item.category.lowercase().contains(q)
+                matchCat && matchQ
+            }
+        }
+    }
+
+    val filteredOnline = remember(searchQuery, selectedCategory) {
+        if (selectedCategory != "All" && selectedCategory != "Online PNG") emptyList()
+        else {
+            val q = searchQuery.trim().lowercase()
+            OnlineAssetManager.curatedStickers.filter { item ->
+                q.isEmpty() ||
+                    item.name.lowercase().contains(q) ||
+                    item.category.lowercase().contains(q) ||
+                    item.tags.lowercase().contains(q)
+            }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OfflineStatusBanner(isOnline = isOnline)
-
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search memes, arrows, reactions…") },
+            placeholder = { Text("Search stickers, arrows, badges…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
@@ -703,40 +808,131 @@ fun OnlineStickersSection(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            filtered.chunked(4).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { st ->
-                        val cachedPath = cachedPaths[st.id]
-                        val isDownloading = downloadingIds[st.id] == true
-                        var previewBmp by remember(cachedPath) { mutableStateOf<android.graphics.Bitmap?>(null) }
-
-                        LaunchedEffect(cachedPath) {
-                            if (cachedPath != null) {
-                                previewBmp = withContext(Dispatchers.IO) {
-                                    runCatching { BitmapFactory.decodeFile(cachedPath) }.getOrNull()
+        // Real 4-column scrollable visual sticker grid (fixed height inside bottom sheet)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Instant offline high-DPI vector/bitmap PNG sticker graphics
+            items(filteredLocal, key = { "local_${it.id}" }) { local ->
+                val bmp = remember(local.id) { LocalStickerGenerator.renderBitmap(local, sizePx = 160) }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .aspectRatio(0.92f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            scope.launch {
+                                val file = withContext(Dispatchers.IO) {
+                                    LocalStickerGenerator.getOrCreatePngFile(context, local)
                                 }
+                                onAddSticker(
+                                    StickerItem(
+                                        kind = StickerKind.IMAGE_LOGO,
+                                        symbol = local.label,
+                                        imageUri = file.absolutePath,
+                                        startMs = currentPositionMs,
+                                        endMs = (currentPositionMs + 5000L).coerceAtMost(
+                                            projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)
+                                        ),
+                                        x = 0.5f,
+                                        y = 0.42f,
+                                        scale = 1.15f,
+                                        opacity = 1.0f,
+                                        isWatermark = false
+                                    )
+                                )
+                                onFeedback("Added sticker: ${local.label}")
                             }
                         }
-
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = local.label,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(enabled = !isDownloading) {
-                                    if (cachedPath != null) {
+                                .fillMaxWidth()
+                                .padding(2.dp)
+                        )
+                        Text(
+                            text = local.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Online downloadable PNG stickers with real cached bitmap preview
+            items(filteredOnline, key = { "online_${it.id}" }) { st ->
+                val cachedPath = cachedPaths[st.id]
+                val isDownloading = downloadingIds[st.id] == true
+                var previewBmp by remember(cachedPath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+                LaunchedEffect(cachedPath) {
+                    if (cachedPath != null) {
+                        previewBmp = withContext(Dispatchers.IO) {
+                            runCatching { BitmapFactory.decodeFile(cachedPath) }.getOrNull()
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .aspectRatio(0.92f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !isDownloading) {
+                            if (cachedPath != null) {
+                                onAddSticker(
+                                    StickerItem(
+                                        kind = StickerKind.IMAGE_LOGO,
+                                        symbol = st.name,
+                                        imageUri = cachedPath,
+                                        startMs = currentPositionMs,
+                                        endMs = (currentPositionMs + 5000L).coerceAtMost(
+                                            projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)
+                                        ),
+                                        x = 0.5f,
+                                        y = 0.45f,
+                                        scale = 1.1f,
+                                        opacity = 1.0f,
+                                        isWatermark = false
+                                    )
+                                )
+                                onFeedback("Added sticker: ${st.name}")
+                            } else if (isOnline) {
+                                downloadingIds[st.id] = true
+                                scope.launch {
+                                    val res = OnlineAssetManager.downloadSticker(context, st)
+                                    downloadingIds[st.id] = false
+                                    res.onSuccess { file ->
+                                        cachedPaths[st.id] = file.absolutePath
                                         onAddSticker(
                                             StickerItem(
                                                 kind = StickerKind.IMAGE_LOGO,
                                                 symbol = st.name,
-                                                imageUri = cachedPath,
+                                                imageUri = file.absolutePath,
                                                 startMs = currentPositionMs,
-                                                endMs = (currentPositionMs + 5000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
+                                                endMs = (currentPositionMs + 5000L).coerceAtMost(
+                                                    projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)
+                                                ),
                                                 x = 0.5f,
                                                 y = 0.45f,
                                                 scale = 1.1f,
@@ -744,72 +940,55 @@ fun OnlineStickersSection(
                                                 isWatermark = false
                                             )
                                         )
-                                        onFeedback("Added sticker: ${st.name}")
-                                    } else if (isOnline) {
-                                        downloadingIds[st.id] = true
-                                        scope.launch {
-                                            val res = OnlineAssetManager.downloadSticker(context, st)
-                                            downloadingIds[st.id] = false
-                                            res.onSuccess { file ->
-                                                cachedPaths[st.id] = file.absolutePath
-                                                onAddSticker(
-                                                    StickerItem(
-                                                        kind = StickerKind.IMAGE_LOGO,
-                                                        symbol = st.name,
-                                                        imageUri = file.absolutePath,
-                                                        startMs = currentPositionMs,
-                                                        endMs = (currentPositionMs + 5000L).coerceAtMost(projectDurationMs.coerceAtLeast(currentPositionMs + 1000L)),
-                                                        x = 0.5f,
-                                                        y = 0.45f,
-                                                        scale = 1.1f,
-                                                        opacity = 1.0f,
-                                                        isWatermark = false
-                                                    )
-                                                )
-                                                onFeedback("Downloaded & added ${st.name}")
-                                            }.onFailure { err ->
-                                                onFeedback("Could not download ${st.name}: ${err.localizedMessage ?: "offline"}")
-                                            }
-                                        }
-                                    } else {
-                                        onFeedback("Offline: connect to download ${st.name}.")
+                                        onFeedback("Downloaded & added ${st.name}")
+                                    }.onFailure { err ->
+                                        onFeedback("Could not download ${st.name}: ${err.localizedMessage ?: "offline"}")
                                     }
                                 }
+                            } else {
+                                onFeedback("Offline: connect to download ${st.name}.")
+                            }
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                                    when {
-                                        isDownloading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        previewBmp != null -> Image(
-                                            bitmap = previewBmp!!.asImageBitmap(),
-                                            contentDescription = st.name,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                        else -> Icon(
-                                            Icons.Rounded.CloudDownload,
-                                            contentDescription = "Download",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = st.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            when {
+                                isDownloading -> CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                previewBmp != null -> Image(
+                                    bitmap = previewBmp!!.asImageBitmap(),
+                                    contentDescription = st.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                                else -> Icon(
+                                    Icons.Rounded.CloudDownload,
+                                    contentDescription = "Download",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
-                    }
-                    repeat(4 - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = st.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
